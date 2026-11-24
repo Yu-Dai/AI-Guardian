@@ -1,0 +1,21 @@
+{
+  "name": "ai-guardian-team",
+  "version": "0.1.0",
+  "description": "AI Guardian 團隊版：以本機 git 為工作層的 AI 任務關卡與復原工具，支援 git 與 SVN 專案。",
+  "license": "UNLICENSED",
+  "private": true,
+  "bin": {
+    "guardian": "./bin/guardian.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "templates"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/flow.test.js"
+  }
+}

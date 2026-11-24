@@ -1,0 +1,121 @@
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync, spawn } = require('child_process');
+
+const BIN = path.join(__dirname, '..', 'bin', 'guardian.js');
+const TMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'guardian-test-'));
+// 保險庫導到暫存目錄，測試不碰使用者家目錄
+const ENV = { ...process.env, GUARDIAN_HOME: path.join(TMP_ROOT, 'home') };
+
+process.on('exit', () => {
+  try { fs.rmSync(TMP_ROOT, { recursive: true, force: true }); } catch { /* Windows 偶爾鎖檔，留給系統清 */ }
+});
+
+let counter = 0;
+function tempDir(name = 'repo') {
+  const dir = path.join(TMP_ROOT, `${name}-${++counter}`);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function guardian(cwd, ...args) {
+  const res = spawnSync(process.execPath, [BIN, ...args], { cwd, env: ENV, encoding: 'utf8' });
+  return { code: res.status, out: res.stdout, err: res.stderr, all: `${res.stdout}${res.stderr}` };
+}
+
+function guardianAsync(cwd, ...args) {
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, [BIN, ...args], { cwd, env: ENV });
+    let all = '';
+    child.stdout.on('data', d => { all += d; });
+    child.stderr.on('data', d => { all += d; });
+    child.on('close', code => resolve({ code, all }));
+  });
+}
+
+function git(cwd, ...args) {
+  const res = spawnSync('git', args, { cwd, env: ENV, encoding: 'utf8' });
+  return { code: res.status, out: res.stdout.trim(), err: res.stderr };
+}
+
+function write(dir, file, content) {
+  const target = path.join(dir, file);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, content);
+}
+
+function read(dir, file) {
+  return fs.readFileSync(path.join(dir, file), 'utf8');
+}
+
+function exists(dir, file) {
+  return fs.existsSync(path.join(dir, file));
+}
+
+/**
+ * 已有一筆 commit 的 git 專案，並完成 guardian install。
+ * 預設關掉展示關卡（finish 不必帶 --approved），讓其他測試專注在各自要驗的事；要測展示關卡時傳 approval: true。
+ */
+function installedRepo(files = { 'src/a.c': 'int a(void) { return 1; }\n', 'src/b.c': 'int b(void) { return 2; }\n' }, { approval = false, ides = 'kilo,claude' } = {}) {
+  const dir = tempDir();
+  git(dir, 'init', '--quiet');
+  git(dir, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+  git(dir, 'config', 'user.name', 'tester');
+  git(dir, 'config', 'user.email', 'tester@example.com');
+  git(dir, 'config', 'core.autocrlf', 'false');
+  for (const [file, content] of Object.entries(files)) write(dir, file, content);
+  if (!approval) write(dir, '.guardian/config.json', JSON.stringify({ finish: { mode: 'merge', requireApproval: false } }, null, 2) + '\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '--quiet', '-m', 'init');
+  const res = guardian(dir, 'install', `--ides=${ides}`);
+  if (res.code !== 0) throw new Error(`install 失敗：${res.all}`);
+  return dir;
+}
+
+const DECLARATION = '.guardian/current-task.md';
+
+function insertAfterHeading(text, headingPattern, content) {
+  const lines = text.split(/\r?\n/);
+  const index = lines.findIndex(l => /^#{2,3}\s/.test(l) && headingPattern.test(l));
+  if (index === -1) throw new Error(`找不到標題 ${headingPattern}`);
+  lines.splice(index + 1, 0, '', ...content);
+  return lines.join('\n');
+}
+
+function fillDeclaration(dir, { modify = [], add = [], del = [] } = {}) {
+  const asList = items => (items.length ? items.map(i => `- ${i}`) : ['- 無']);
+  let text = read(dir, DECLARATION);
+  text = insertAfterHeading(text, /要修改/, asList(modify));
+  text = insertAfterHeading(text, /要新增/, asList(add));
+  text = insertAfterHeading(text, /要刪除/, asList(del));
+  text = insertAfterHeading(text, /入口/, ['a()']);
+  text = insertAfterHeading(text, /驗證/, ['guardian check']);
+  text = insertAfterHeading(text, /不做/, ['不重構其他檔案']);
+  write(dir, DECLARATION, text);
+}
+
+function fillSummary(dir) {
+  let text = read(dir, DECLARATION);
+  text = insertAfterHeading(text, /做了什麼/, ['改了 a()']);
+  text = insertAfterHeading(text, /為什麼/, ['需求']);
+  text = insertAfterHeading(text, /遺留/, ['無']);
+  write(dir, DECLARATION, text);
+}
+
+function setConfig(dir, mutate) {
+  const file = path.join(dir, '.guardian', 'config.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  mutate(config);
+  fs.writeFileSync(file, JSON.stringify(config, null, 2) + '\n');
+  // 設定檔是保護路徑：由「人」在任務開始前改好並提交
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '--quiet', '--no-verify', '-m', 'config');
+}
+
+module.exports = {
+  tempDir, guardian, guardianAsync, git, write, read, exists,
+  installedRepo, fillDeclaration, fillSummary, setConfig, DECLARATION,
+};

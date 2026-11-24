@@ -1,0 +1,273 @@
+'use strict';
+
+/** start：建立任務分支與 baseline。一般任務另有宣告檔；實驗任務（--lab）沒有。 */
+
+const fs = require('fs');
+const crypto = require('crypto');
+const { spawnSync } = require('child_process');
+const git = require('../lib/git');
+const { requireRepo } = require('../lib/repo');
+const { loadConfig } = require('../lib/config');
+const { Blocked } = require('../lib/messages');
+const { readTask, writeTask, audit } = require('../lib/state');
+const { renderDeclaration, rewriteScope } = require('../lib/declaration');
+const { saveBaseline } = require('../lib/snapshot');
+const worktrees = require('../lib/worktree');
+const daemon = require('../lib/daemon');
+const lab = require('../lib/lab');
+const { writeText, nowIso } = require('../lib/util');
+
+const BASE_LATEST = 'latest';
+const BASE_CURRENT = 'current';
+const BASE_CHOICES = [BASE_LATEST, BASE_CURRENT];
+const FETCH_TIMEOUT_MS = 30000;
+const SVN_TIMEOUT_MS = 15000;
+const MAX_SLUG_LENGTH = 40;
+const SLUG_HASH_LENGTH = 8;
+const SHORT_SHA_LENGTH = 10;
+const USAGE = [
+  '用法：',
+  '  guardian start "<任務描述>" [--base=latest|current]',
+  '  guardian start --lab "<實驗描述>"',
+  '  guardian start "<任務描述>" --from-lab[=<實驗名稱>] [要帶過來的路徑...]',
+].join('\n');
+
+/** 分支名稱只用 ASCII：中文描述在各種 git 工具與 SVN 橋接上都容易變亂碼。 */
+function makeSlug(description) {
+  const ascii = description.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (!/[^\x00-\x7f]/.test(description)) return ascii.slice(0, MAX_SLUG_LENGTH) || 'task';
+  const hash = crypto.createHash('sha1').update(description).digest('hex').slice(0, SLUG_HASH_LENGTH);
+  const head = ascii.slice(0, MAX_SLUG_LENGTH - SLUG_HASH_LENGTH - 1).replace(/-+$/, '');
+  return head ? `${head}-${hash}` : `t-${hash}`;
+}
+
+/** 分支名稱裡的日期用本機時間，同仁看到的才是自己認知的那一天。 */
+function localStamp(date) {
+  const pad = n => String(n).padStart(2, '0');
+  return {
+    date: `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`,
+    time: `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`,
+  };
+}
+
+function ensureHead(repo) {
+  if (git.hasHead(repo)) return;
+  git.git(['commit', '--no-verify', '--allow-empty', '--quiet', '-m', 'guardian: 初始 commit'], {
+    cwd: repo.root,
+    env: git.identityEnv(repo),
+  });
+}
+
+/** fetch 失敗（沒網路、沒權限）不擋任務，只是無法判斷是否落後。 */
+function fetchUpstream(repo, upstream) {
+  const remote = upstream.split('/')[0];
+  return git.run(['fetch', '--quiet', remote], { cwd: repo.root, timeoutMs: FETCH_TIMEOUT_MS }).status === 0;
+}
+
+function svnRevision(repo) {
+  const res = spawnSync('svn', ['info', '--show-item', 'revision'], {
+    cwd: repo.root, encoding: 'utf8', timeout: SVN_TIMEOUT_MS, windowsHide: true,
+  });
+  return res.status === 0 ? res.stdout.trim() : null;
+}
+
+function resolveUpstream(repo, config, branch, description, baseFlag) {
+  const decisions = [];
+  const upstream = git.upstreamOf(repo, branch);
+  if (!upstream) return { upstream: null, decisions };
+
+  if (!fetchUpstream(repo, upstream)) {
+    decisions.push({ at: nowIso(), topic: 'upstream', note: `無法 fetch ${upstream}，以本機已知狀態為準` });
+  }
+  const behind = git.countCommits(repo, `HEAD..${upstream}`);
+  if (behind === 0) return { upstream, decisions };
+
+  const strategy = baseFlag || (config.upstreamStrategy === 'ask' ? null : config.upstreamStrategy);
+  if (!strategy) throw new Blocked('start-behind', { branch, upstream, behind, description });
+  if (strategy === BASE_LATEST) {
+    const r = git.run(['merge', '--ff-only', '--quiet', upstream], { cwd: repo.root });
+    if (r.status !== 0) {
+      throw new Blocked('start-diverged', { branch, upstream, detail: (r.stderr || r.stdout).trim() });
+    }
+  }
+  decisions.push({
+    at: nowIso(),
+    topic: 'upstream',
+    note: `本機落後 ${upstream} ${behind} 筆，採用「${strategy === BASE_LATEST ? '最新版' : '目前版本'}」`
+      + (baseFlag ? '（使用者指定）' : '（專案設定）'),
+  });
+  return { upstream, decisions };
+}
+
+function createBranch(repo, prefix, slug, stamp) {
+  let branch = `${prefix}/${slug}-${stamp.date}`;
+  if (git.tryOut(['rev-parse', '-q', '--verify', `refs/heads/${branch}`], { cwd: repo.root }) !== null) {
+    branch = `${branch}-${stamp.time}`;
+  }
+  git.git(['checkout', '--quiet', '-b', branch], { cwd: repo.root });
+  return branch;
+}
+
+function parseRequest(flags, positional) {
+  if (flags.base !== undefined && !BASE_CHOICES.includes(flags.base)) {
+    throw new Error(`--base 必須是 ${BASE_CHOICES.join(' 或 ')}`);
+  }
+  const fromLab = flags['from-lab'];
+  if (flags.lab && fromLab !== undefined) throw new Error(`--lab 與 --from-lab 不能同時使用。\n${USAGE}`);
+  // 轉正時第一個參數是描述，其餘是要帶過來的路徑；其他情況所有參數合起來都是描述
+  const description = (fromLab !== undefined ? positional[0] || '' : positional.join(' ')).trim();
+  if (!description) throw new Error(`缺少任務描述。\n${USAGE}`);
+  return {
+    description,
+    isLab: Boolean(flags.lab),
+    fromLab,
+    paths: fromLab !== undefined ? positional.slice(1) : [],
+    base: flags.base,
+  };
+}
+
+function printNext(lines) {
+  console.log('  下一步：');
+  lines.forEach((line, i) => console.log(`    ${i + 1}. ${line}`));
+}
+
+function runStart(cwd, { flags, positional }) {
+  const request = parseRequest(flags, positional);
+  const repo = requireRepo(cwd);
+  const config = loadConfig(repo);
+
+  // 轉正：先決定來源與要帶的檔案（還沒動任何東西，出錯可以直接停）
+  let seed = null;
+  if (request.fromLab !== undefined) {
+    const source = lab.resolveSource(repo, request.fromLab);
+    const files = lab.selectFiles(repo, source, request.paths);
+    if (!files.take.length && !files.remove.length) {
+      throw new Error(request.paths.length ? '指定的路徑在這個實驗裡沒有任何變更。' : '這個實驗沒有任何變更可以帶過來。');
+    }
+    seed = { source, files };
+    // 實驗就在這個目錄：先把它收掉，工作區回到實驗開始時的狀態，再開正式任務
+    if (source.here) lab.leaveLab(repo, source.task, 'promoted');
+  }
+
+  const existing = readTask(repo);
+  if (existing) {
+    throw new Blocked(lab.isLab(existing) ? 'start-lab-exists' : 'start-task-exists', {
+      description: existing.description, branch: existing.branch, startedAt: existing.startedAt,
+    });
+  }
+
+  ensureHead(repo);
+  // guardian 建立的 worktree 是游離 HEAD（目標分支通常已在主目錄取出），要回到哪個分支記在 worktree 紀錄裡
+  const worktreeInfo = worktrees.isLinked(repo) ? worktrees.readInfo(repo) : null;
+  const startBranch = git.currentBranch(repo);
+  const baseBranch = startBranch || (worktreeInfo && worktreeInfo.baseBranch) || null;
+  let decisions = [];
+  let upstream = null;
+  // 實驗不合併，基於哪一版都無妨，不必為了上游打斷它
+  if (baseBranch && !request.isLab) {
+    ({ upstream, decisions } = resolveUpstream(repo, config, baseBranch, request.description, request.base));
+  }
+
+  const baseCommit = git.out(['rev-parse', 'HEAD'], { cwd: repo.root });
+  const tag = baseBranch ? null : git.tryOut(['describe', '--tags', '--exact-match', 'HEAD'], { cwd: repo.root });
+  const baseLabel = baseBranch
+    ? `分支 ${baseBranch}（${baseCommit.slice(0, SHORT_SHA_LENGTH)}）`
+    : `${tag ? `tag ${tag}` : 'commit'}（${baseCommit.slice(0, SHORT_SHA_LENGTH)}）`;
+  // 基於分支就併回該分支；基於 tag 或舊 commit 沒有「回去的地方」；實驗永遠不合併
+  const returnTo = request.isLab ? null : baseBranch;
+
+  const now = new Date();
+  const startedAt = now.toISOString();
+  const stamp = localStamp(now);
+  const slug = makeSlug(request.description);
+  const id = `${stamp.date}-${stamp.time}-${slug}`;
+  const branch = createBranch(repo, request.isLab ? 'lab' : 'guardian', slug, stamp);
+
+  // 當下未 commit 的改動一併凍結進 baseline，之後不會算在 AI 頭上
+  const baseline = git.snapshotCommit(repo, `guardian baseline ${id}`);
+  saveBaseline(repo, id, baseline.commit);
+
+  const task = {
+    id,
+    kind: request.isLab ? lab.KIND_LAB : 'task',
+    description: request.description,
+    branch,
+    startBranch,
+    baseBranch,
+    baseCommit,
+    baseLabel,
+    returnTo,
+    upstream,
+    baselineCommit: baseline.commit,
+    baselineTree: baseline.tree,
+    svnRevision: config.vcs === 'svn' ? svnRevision(repo) : null,
+    startedAt,
+    scope: null,
+    scopeLog: [],
+    decisions,
+    checks: [],
+  };
+  worktrees.touch(repo);
+
+  if (request.isLab) {
+    writeTask(repo, task);
+    audit(repo, 'lab-start', { task: id, branch, base: baseLabel });
+    console.log(`[guardian] 實驗開始：${request.description}`);
+    console.log(`  分支：${branch}（不會被合併）　基於：${baseLabel}`);
+    if (!daemon.running(repo)) console.log('  [提醒] 背景快照沒有在執行，請使用者執行 guardian daemon start。');
+    printNext([
+      '自由實驗：不用宣告、不用 check，可以隨時 commit',
+      '把結果展示給使用者看',
+      '由使用者決定：丟掉（guardian finish --discard）、整個轉正（guardian start "<任務描述>" --from-lab）、或只留幾個檔案（加上路徑）',
+    ]);
+    return 0;
+  }
+
+  let declaration = renderDeclaration({
+    TASK: request.description,
+    BRANCH: branch,
+    BASE: baseLabel,
+    RETURN_TO: returnTo ? `併回 ${returnTo}` : '不合併，保留任務分支交給人',
+    STARTED: startedAt,
+  });
+  let seeded = null;
+  if (seed) {
+    seeded = lab.applyFiles(repo, seed.source, seed.files, baseline.tree);
+    declaration = rewriteScope(declaration, seeded, null);
+    task.seededFrom = seed.source.task.id;
+    task.decisions.push({
+      at: nowIso(), topic: 'from-lab',
+      note: `從實驗「${seed.source.task.description}」帶入 ${seed.files.take.length + seed.files.remove.length} 個檔案的變更`,
+    });
+  }
+  writeTask(repo, task);
+  writeText(repo.declarationPath, declaration);
+  audit(repo, 'start', { task: id, branch, base: baseLabel, fromLab: task.seededFrom || null });
+
+  console.log(`[guardian] 任務開始：${request.description}`);
+  console.log(`  分支：${branch}`);
+  console.log(`  基於：${baseLabel}　完成後：${returnTo ? `併回 ${returnTo}` : '保留任務分支交給人'}`);
+  for (const d of decisions) console.log(`  紀錄：${d.note}`);
+  if (!daemon.running(repo)) console.log('  [提醒] 背景快照沒有在執行，請使用者執行 guardian daemon start。');
+  if (seeded) {
+    const count = seeded.modify.length + seeded.add.length + seeded.delete.length;
+    console.log(`  已從實驗帶入 ${count} 個檔案的變更，宣告的範圍已先填好。`);
+    if (seed.source.task.baseCommit !== baseCommit) {
+      console.log('  [注意] 實驗基於不同的版本；帶過來的檔案是整檔取用，請檢查有沒有蓋掉較新的修改。');
+    }
+    printNext([
+      '打開 .guardian/current-task.md，確認範圍，補完「入口、驗證方式、不做什麼」',
+      '把實驗時的寫法整理到可以進主線的程度',
+      '執行 guardian check',
+    ]);
+    return 0;
+  }
+  printNext([
+    '打開 .guardian/current-task.md，填完「範圍、入口、驗證方式、不做什麼」',
+    '只改宣告範圍內的檔案',
+    '改完執行 guardian check',
+  ]);
+  return 0;
+}
+
+module.exports = { runStart };

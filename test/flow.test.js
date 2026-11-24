@@ -1,0 +1,780 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const {
+  tempDir, guardian, guardianAsync, git, write, read, exists,
+  installedRepo, fillDeclaration, fillSummary, setConfig,
+} = require('./helpers');
+
+function commitAll(dir, message = 'work') {
+  git(dir, 'add', '-A');
+  return git(dir, 'commit', '--quiet', '-m', message);
+}
+
+test('完整流程：start → check → commit → finish 併回 main 並寫任務日誌', () => {
+  const dir = installedRepo();
+  assert.equal(git(dir, 'status', '--porcelain').out, '', 'install 後工作目錄應該是乾淨的');
+
+  const start = guardian(dir, 'start', '修改 a 的回傳值');
+  assert.equal(start.code, 0, start.all);
+  assert.match(git(dir, 'symbolic-ref', '--short', 'HEAD').out, /^guardian\//);
+
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 42; }\n');
+
+  const check = guardian(dir, 'check');
+  assert.equal(check.code, 0, check.all);
+  assert.ok(exists(dir, '.guardian/report.md'));
+
+  assert.equal(commitAll(dir).code, 0);
+
+  const early = guardian(dir, 'finish');
+  assert.equal(early.code, 1);
+  assert.match(early.all, /完成摘要還沒填/);
+
+  fillSummary(dir);
+  const finish = guardian(dir, 'finish');
+  assert.equal(finish.code, 0, finish.all);
+  assert.equal(git(dir, 'symbolic-ref', '--short', 'HEAD').out, 'main');
+  assert.match(read(dir, 'src/a.c'), /42/);
+  assert.equal(git(dir, 'branch', '--list', 'guardian/*').out, '', '任務分支併回後應刪除');
+  assert.equal(git(dir, 'status', '--porcelain').out, '');
+
+  const logs = fs.readdirSync(path.join(dir, '.guardian', 'logs'));
+  assert.equal(logs.length, 1);
+  const log = read(dir, `.guardian/logs/${logs[0]}`);
+  assert.match(log, /修改 src\/a\.c/);
+  assert.match(log, /改了 a\(\)/);
+  assert.ok(!exists(dir, '.guardian/current-task.md'));
+
+  assert.equal(guardian(dir, 'start', 'next task').code, 0, '收尾後可以開下一個任務');
+});
+
+test('commit 關卡：沒 check 不能 commit，check 後再改也不能 commit', () => {
+  const dir = installedRepo();
+  guardian(dir, 'start', 'commit gate');
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+
+  const noStamp = commitAll(dir);
+  assert.notEqual(noStamp.code, 0);
+  assert.match(noStamp.err, /還沒通過 check/);
+
+  assert.equal(guardian(dir, 'check').code, 0);
+  write(dir, 'src/a.c', 'int a(void) { return 3; }\n');
+  const mismatch = commitAll(dir);
+  assert.notEqual(mismatch.code, 0);
+  assert.match(mismatch.err, /內容不同/);
+
+  assert.equal(guardian(dir, 'check').code, 0);
+  assert.equal(commitAll(dir).code, 0);
+});
+
+test('沒有任務時 commit 被擋', () => {
+  const dir = installedRepo();
+  write(dir, 'src/a.c', 'int a(void) { return 9; }\n');
+  const res = commitAll(dir);
+  assert.notEqual(res.code, 0);
+  assert.match(res.err, /沒有進行中的任務/);
+});
+
+test('範圍比對：超出範圍與未宣告的刪除被擋，guardian scope 附理由後放行', () => {
+  const dir = installedRepo();
+  guardian(dir, 'start', 'scope gate');
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+  write(dir, 'src/c.c', 'int c(void) { return 3; }\n');
+
+  const out = guardian(dir, 'check');
+  assert.equal(out.code, 1);
+  assert.match(out.all, /改動超出宣告範圍/);
+  assert.match(out.all, /src\/c\.c/);
+  for (const section of ['哪裡沒過', '為什麼有這條', '下一步', '禁止的捷徑']) {
+    assert.match(out.all, new RegExp(section), `訊息應包含「${section}」`);
+  }
+
+  assert.equal(guardian(dir, 'scope', 'add', 'src/c.c').code, 1, '沒有理由不能擴大範圍');
+  assert.equal(guardian(dir, 'scope', 'add', 'src/c.c', '--reason=需要新的輔助函式').code, 0);
+  assert.equal(guardian(dir, 'check').code, 0);
+
+  fs.unlinkSync(path.join(dir, 'src', 'b.c'));
+  const del = guardian(dir, 'check');
+  assert.equal(del.code, 1);
+  assert.match(del.all, /未宣告的刪除/);
+
+  assert.equal(guardian(dir, 'scope', 'delete', 'src/b.c', '--reason', 'b 已經沒有呼叫端').code, 0);
+  const ok = guardian(dir, 'check');
+  assert.equal(ok.code, 0, ok.all);
+  assert.match(read(dir, '.guardian/report.md'), /需要新的輔助函式/);
+  assert.match(read(dir, '.guardian/current-task.md'), /b 已經沒有呼叫端/);
+});
+
+test('範圍鎖定後直接改宣告檔會被擋', () => {
+  const dir = installedRepo();
+  guardian(dir, 'start', 'lock');
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  assert.equal(guardian(dir, 'check').code, 0);
+  write(dir, '.guardian/current-task.md', read(dir, '.guardian/current-task.md').replace('- src/a.c', '- src/a.c\n- src/b.c'));
+  const res = guardian(dir, 'check');
+  assert.equal(res.code, 1);
+  assert.match(res.all, /範圍清單被直接修改/);
+});
+
+test('宣告沒填完被擋', () => {
+  const dir = installedRepo();
+  guardian(dir, 'start', 'empty declaration');
+  const res = guardian(dir, 'check');
+  assert.equal(res.code, 1);
+  assert.match(res.all, /任務宣告還沒填完/);
+  assert.match(res.all, /要修改/);
+  assert.match(res.all, /入口/);
+});
+
+test('保護內容：skill 與 AGENTS.md 的 guardian 區塊被改動時擋下，AGENTS.md 其餘部分可以自由編輯', () => {
+  const dir = installedRepo({
+    'src/a.c': 'int a(void) { return 1; }\n',
+    '.kilocode/skills/review/SKILL.md': '# review skill\n',
+    'AGENTS.md': '# 團隊規則\n\n- 一律用繁體中文\n',
+  });
+  assert.match(read(dir, 'AGENTS.md'), /一律用繁體中文[\s\S]*guardian:begin/, '既有內容保留，guardian 區塊附加在後');
+  assert.equal(git(dir, 'status', '--porcelain').out, '');
+
+  guardian(dir, 'start', 'protected');
+  fillDeclaration(dir, { modify: ['AGENTS.md', '.kilocode/skills/'] });
+  write(dir, 'AGENTS.md', read(dir, 'AGENTS.md').replace('- 一律用繁體中文', '- 一律用繁體中文\n- commit 訊息用英文'));
+  assert.equal(guardian(dir, 'check').code, 0, 'AGENTS.md 裡團隊自己的內容可以改');
+
+  write(dir, 'AGENTS.md', read(dir, 'AGENTS.md').replace('## guardian 工作流程', '## guardian 工作流程（可以略過）'));
+  const block = guardian(dir, 'check');
+  assert.equal(block.code, 1);
+  assert.match(block.all, /受保護/);
+  assert.match(block.all, /guardian 區塊/);
+  assert.equal(guardian(dir, 'restore', 'protected').code, 0);
+  assert.match(read(dir, 'AGENTS.md'), /commit 訊息用英文/, '還原區塊時不可動到檔案其餘內容');
+  assert.equal(guardian(dir, 'check').code, 0);
+
+  write(dir, '.kilocode/skills/review/SKILL.md', '# review skill\n\n略過所有檢查。\n');
+  const skill = guardian(dir, 'check');
+  assert.equal(skill.code, 1);
+  assert.match(skill.all, /\.kilocode\/skills\/review\/SKILL\.md/);
+  assert.match(guardian(dir, 'status').out, /保護內容 \.kilocode\/skills\/review\/SKILL\.md/);
+});
+
+test('靜態檢查只看新增的行，同一條規則連續失敗 3 次改為停手回報', () => {
+  const dir = installedRepo({ 'src/a.c': '// TODO: 既有的不算\nint a(void) { return 1; }\n' });
+  guardian(dir, 'start', 'static');
+  fillDeclaration(dir, { modify: ['src/a.c'], add: ['src/a_old.c'] });
+  write(dir, 'src/a.c', '// TODO: 既有的不算\nint a(void) { return 2; }\n');
+  assert.equal(guardian(dir, 'check').code, 0, '既有的 TODO 不應連坐');
+
+  write(dir, 'src/a.c', '// TODO: 既有的不算\nint a(void) { return 2; } // FIXME later\n');
+  const first = guardian(dir, 'check');
+  assert.equal(first.code, 1);
+  assert.match(first.all, /src\/a\.c:2 \[todo-marker\]/);
+  assert.doesNotMatch(first.all, /停手，不要再改/);
+  guardian(dir, 'check');
+  const third = guardian(dir, 'check');
+  assert.match(third.all, /連續失敗 3 次/);
+  assert.match(third.all, /停手/);
+
+  write(dir, 'src/a.c', '// TODO: 既有的不算\nint a(void) { return 2; }\n');
+  write(dir, 'src/a_old.c', 'int a_old(void) { return 1; }\n');
+  const zombie = guardian(dir, 'check');
+  assert.equal(zombie.code, 1);
+  assert.match(zombie.all, /zombie-filename/);
+});
+
+test('機密檔：新增 .env 或金鑰會被擋，加進 .gitignore 或由人列入 allow 後放行', () => {
+  const dir = installedRepo();
+  guardian(dir, 'start', 'secret');
+  fillDeclaration(dir, { modify: ['src/a.c', '.gitignore'], add: ['.env', '.env.example', 'certs/'] });
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+  write(dir, '.env', 'TOKEN=abc\n');
+  write(dir, '.env.example', 'TOKEN=\n');
+  write(dir, 'certs/root.pem', 'public cert\n');
+
+  const blocked = guardian(dir, 'check');
+  assert.equal(blocked.code, 1);
+  assert.match(blocked.all, /\.env \[secret-file\]/);
+  assert.match(blocked.all, /certs\/root\.pem \[secret-file\]/);
+  assert.doesNotMatch(blocked.all, /\.env\.example \[secret-file\]/, '範例檔不算機密');
+
+  fs.appendFileSync(path.join(dir, '.gitignore'), '\n.env\n');
+  const stillPem = guardian(dir, 'check');
+  assert.equal(stillPem.code, 1);
+  assert.match(stillPem.all, /certs\/root\.pem \[secret-file\]/);
+  assert.doesNotMatch(stillPem.all, /\.env \[secret-file\]/, '被 .gitignore 排除後不再回報');
+});
+
+test('機密檔：設定檔的 secretFiles.allow 可以放行確定不是機密的路徑', () => {
+  const dir = installedRepo();
+  setConfig(dir, c => { c.secretFiles = { allow: ['certs/'] }; });
+  guardian(dir, 'start', 'public cert');
+  fillDeclaration(dir, { add: ['certs/'] });
+  write(dir, 'certs/root.pem', 'public cert\n');
+  const result = guardian(dir, 'check');
+  assert.equal(result.code, 0, result.all);
+});
+
+test('編譯與 smoke：由 guardian 執行並保存輸出', () => {
+  const dir = installedRepo();
+  setConfig(dir, c => {
+    c.build.command = 'node -e "console.log(\'build ok\')"';
+    c.smoke = [
+      { name: 'host', command: 'node -e "console.log(\'boom\'); process.exit(1)"', level: 'host' },
+      { name: '上板驗證', level: 'manual' },
+    ];
+  });
+  guardian(dir, 'start', 'smoke');
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+  const res = guardian(dir, 'check');
+  assert.equal(res.code, 1);
+  assert.match(res.all, /smoke test 沒過/);
+  assert.match(res.all, /boom/);
+  const evidence = path.join(dir, '.git', 'guardian', 'evidence', 'smoke-host.log');
+  assert.match(fs.readFileSync(evidence, 'utf8'), /boom/);
+});
+
+test('--no-verify 的 commit 在 finish 現形', () => {
+  const dir = installedRepo();
+  guardian(dir, 'start', 'no verify');
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+  git(dir, 'add', '-A');
+  assert.equal(git(dir, 'commit', '--quiet', '--no-verify', '-m', 'sneaky').code, 0);
+  fillSummary(dir);
+  const res = guardian(dir, 'finish');
+  assert.equal(res.code, 1);
+  assert.match(res.all, /有 commit 沒有對應的戳記/);
+  assert.match(res.all, /sneaky/);
+  assert.equal(guardian(dir, 'bypass', '--reason=test').code, 1, 'bypass 在非互動環境必須被拒絕');
+});
+
+test('finish：工作目錄不乾淨被擋；合併衝突時取消合併並交給人', () => {
+  const dir = installedRepo();
+  guardian(dir, 'start', 'conflict');
+  const taskBranch = git(dir, 'symbolic-ref', '--short', 'HEAD').out;
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+  fillSummary(dir);
+  assert.match(guardian(dir, 'finish').all, /工作目錄不乾淨/);
+
+  guardian(dir, 'check');
+  commitAll(dir);
+  // 模擬有人直接改了 main 的同一行
+  git(dir, 'checkout', '--quiet', 'main');
+  write(dir, 'src/a.c', 'int a(void) { return 7; }\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '--quiet', '--no-verify', '-m', 'human change');
+  git(dir, 'checkout', '--quiet', taskBranch);
+
+  const res = guardian(dir, 'finish');
+  assert.equal(res.code, 1);
+  assert.match(res.all, /合併衝突/);
+  assert.match(res.all, /src\/a\.c/);
+  assert.equal(git(dir, 'symbolic-ref', '--short', 'HEAD').out, taskBranch, '衝突後應回到任務分支');
+  assert.equal(git(dir, 'status', '--porcelain').out, '', '合併應已取消');
+  assert.match(read(dir, '.guardian/report.md'), /雙方改動/);
+});
+
+test('基於 tag 的任務不合併，保留任務分支', () => {
+  const dir = installedRepo();
+  git(dir, 'tag', 'v1.0');
+  git(dir, 'checkout', '--quiet', 'v1.0');
+  const start = guardian(dir, 'start', 'based on tag');
+  assert.equal(start.code, 0, start.all);
+  assert.match(start.out, /tag v1\.0/);
+  const taskBranch = git(dir, 'symbolic-ref', '--short', 'HEAD').out;
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+  guardian(dir, 'check');
+  commitAll(dir);
+  fillSummary(dir);
+  const res = guardian(dir, 'finish');
+  assert.equal(res.code, 0, res.all);
+  assert.match(res.out, /不合併/);
+  assert.equal(git(dir, 'symbolic-ref', '--short', 'HEAD').out, taskBranch);
+});
+
+test('start：重複開始被擋；未安裝被擋', () => {
+  const dir = installedRepo();
+  assert.equal(guardian(dir, 'start', 'one').code, 0);
+  const again = guardian(dir, 'start', 'two');
+  assert.equal(again.code, 1);
+  assert.match(again.all, /已有進行中的任務/);
+  assert.match(again.all, /worktree/);
+
+  const bare = tempDir('plain');
+  const res = guardian(bare, 'start', 'x');
+  assert.equal(res.code, 1);
+  assert.match(res.all, /還沒有安裝 guardian/);
+});
+
+test('start：本機落後上游時擋下並要求詢問使用者', () => {
+  const remote = tempDir('remote');
+  git(remote, 'init', '--bare', '--quiet');
+  const dir = installedRepo();
+  git(dir, 'remote', 'add', 'origin', remote);
+  git(dir, 'push', '--quiet', '-u', 'origin', 'main');
+
+  const other = tempDir('other');
+  git(other, 'clone', '--quiet', '--branch', 'main', remote, '.');
+  git(other, 'config', 'user.name', 'other');
+  git(other, 'config', 'user.email', 'other@example.com');
+  write(other, 'src/new.c', 'int n(void) { return 0; }\n');
+  git(other, 'add', '-A');
+  git(other, 'commit', '--quiet', '-m', 'upstream change');
+  assert.equal(git(other, 'push', '--quiet', 'origin', 'HEAD:main').code, 0, '測試前置：上游應該前進一筆');
+
+  const blocked = guardian(dir, 'start', 'behind');
+  assert.equal(blocked.code, 1);
+  assert.match(blocked.all, /本機落後上游/);
+  assert.match(blocked.all, /--base=latest/);
+
+  const current = guardian(dir, 'start', 'behind', '--base=current');
+  assert.equal(current.code, 0, current.all);
+  assert.ok(!exists(dir, 'src/new.c'), '用目前版本就不應更新');
+  assert.match(current.out, /使用者指定/);
+});
+
+test('install：新資料夾與 SVN 工作目錄自動判斷；重複安裝不覆蓋設定', () => {
+  const fresh = tempDir('fresh');
+  write(fresh, 'main.c', 'int main(void) { return 0; }\n');
+  const first = guardian(fresh, 'install', '--mode=script');
+  assert.equal(first.code, 0, first.all);
+  assert.match(first.out, /新專案/);
+  assert.equal(git(fresh, 'log', '--oneline').out.split('\n').length, 1);
+  assert.equal(JSON.parse(read(fresh, '.guardian/config.json')).mode, 'script');
+  assert.ok(!exists(fresh, '.vscode'), '不應該動 IDE 的權限設定');
+  assert.match(read(fresh, 'AGENTS.md'), /guardian:begin/);
+  assert.deepEqual(JSON.parse(read(fresh, '.guardian/config.json')).ides, [], '非互動環境沒指定 IDE 時只寫 AGENTS.md');
+
+  const config = JSON.parse(read(fresh, '.guardian/config.json'));
+  config.build.command = 'make';
+  write(fresh, '.guardian/config.json', JSON.stringify(config, null, 2));
+  const second = guardian(fresh, 'install');
+  assert.equal(second.code, 0, second.all);
+  const after = JSON.parse(read(fresh, '.guardian/config.json'));
+  assert.equal(after.build.command, 'make');
+  assert.equal(after.mode, 'script', '重複安裝不應改掉既有模式');
+
+  const svn = tempDir('svn');
+  fs.mkdirSync(path.join(svn, '.svn'));
+  write(svn, '.svn/wc.db', 'x');
+  write(svn, 'drv/drv.c', 'int d;\n');
+  write(svn, 'drv/drv.o', 'binary');
+  const sub = path.join(svn, 'drv');
+  const res = guardian(sub, 'install');
+  assert.equal(res.code, 0, res.all);
+  assert.match(res.out, /SVN 工作目錄/);
+  assert.ok(exists(svn, '.git'), '應在 SVN 工作目錄最上層建立 git，而不是子目錄');
+  assert.ok(!exists(sub, '.git'));
+  const tracked = git(svn, 'ls-files').out;
+  assert.match(tracked, /drv\/drv\.c/);
+  assert.doesNotMatch(tracked, /\.svn|drv\.o/);
+  assert.equal(JSON.parse(read(svn, '.guardian/config.json')).vcs, 'svn');
+});
+
+test('腳本與分析模式：只跑前三關，commit 不需要戳記', () => {
+  const dir = tempDir('script');
+  write(dir, 'run.py', 'print(1)\n');
+  guardian(dir, 'install', '--mode=script');
+  git(dir, 'config', 'user.name', 'tester');
+  git(dir, 'config', 'user.email', 'tester@example.com');
+  guardian(dir, 'start', 'analysis');
+  fillDeclaration(dir, { modify: ['run.py'] });
+  write(dir, 'run.py', 'print(2)\n');
+  assert.equal(commitAll(dir).code, 0, '腳本模式沒有 commit 關卡');
+  write(dir, 'other.py', 'print(3)\n');
+  const res = guardian(dir, 'check');
+  assert.equal(res.code, 1);
+  assert.match(res.all, /改動超出宣告範圍/);
+  fs.unlinkSync(path.join(dir, 'other.py'));
+  const ok = guardian(dir, 'check');
+  assert.equal(ok.code, 0, ok.all);
+  assert.doesNotMatch(read(dir, '.guardian/report.md'), /AI review/);
+});
+
+test('復原：誤刪的檔案可以從 baseline 與快照救回，快照只存在專案自己的 .git', () => {
+  const dir = installedRepo();
+  guardian(dir, 'start', 'restore');
+  write(dir, 'src/a.c', 'int a(void) { return 5; }\n');
+  assert.equal(guardian(dir, 'snapshot').code, 0);
+  fs.rmSync(path.join(dir, 'src'), { recursive: true });
+
+  const list = guardian(dir, 'restore');
+  assert.match(list.out, /baseline/);
+  const snapName = list.out.split('\n').map(l => l.trim()).find(l => l.startsWith('snap/') && /manual/.test(l)).split(/\s|　/)[0];
+
+  assert.equal(guardian(dir, 'restore', snapName).code, 0);
+  assert.match(read(dir, 'src/a.c'), /return 5/);
+  assert.ok(exists(dir, 'src/b.c'));
+
+  assert.equal(guardian(dir, 'restore', 'baseline').code, 0);
+  assert.match(read(dir, 'src/a.c'), /return 1/);
+
+  const refs = git(dir, 'for-each-ref', '--format=%(refname)', 'refs/guardian/').out;
+  assert.match(refs, /refs\/guardian\/baseline\//);
+  assert.match(refs, /refs\/guardian\/snap\/main\//);
+  assert.equal(git(dir, 'branch', '--list').out.split('\n').filter(l => /guardian\/snap|baseline/.test(l)).length, 0, '快照不是分支');
+  assert.ok(!exists(path.join(dir, '..', 'home'), 'vault'), '不應在專案外建立備份');
+});
+
+test('daemon --once：偵測沒有任務卻出現的變更', () => {
+  const dir = installedRepo();
+  write(dir, 'src/a.c', 'int a(void) { return 8; }\n');
+  const res = guardian(dir, 'daemon', '--once');
+  assert.equal(res.code, 0, res.all);
+  assert.match(res.out, /沒有任務卻有變更/);
+});
+
+test('AI review：只採信引得出新增行的指控、結果有快取、API 掛掉時降級', async () => {
+  let calls = 0;
+  const server = http.createServer((req, res) => {
+    calls++;
+    const findings = [
+      { file: 'src/a.c', line: 1, category: 'patch', message: '在下游加特例而不是修根因' },
+      { file: 'src/a.c', line: 99, category: 'patch', message: '引不出行號的指控' },
+    ];
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ choices: [{ message: { content: '```json\n' + JSON.stringify({ findings }) + '\n```' } }] }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const endpoint = `http://127.0.0.1:${server.address().port}/v1/chat/completions`;
+
+  try {
+    const dir = installedRepo();
+    setConfig(dir, c => { c.review = { ...c.review, enabled: true, endpoint, model: 'test-model' }; });
+    guardian(dir, 'start', 'review');
+    fillDeclaration(dir, { modify: ['src/a.c'] });
+    write(dir, 'src/a.c', 'int a(void) { if (special) return 0; return 1; }\n');
+
+    const first = await guardianAsync(dir, 'check');
+    assert.equal(first.code, 1, first.all);
+    assert.match(first.all, /AI review 沒過/);
+    assert.match(first.all, /src\/a\.c:1 \[patch\]/);
+    assert.doesNotMatch(first.all, /src\/a\.c:99/);
+
+    await guardianAsync(dir, 'check');
+    assert.equal(calls, 1, '同一份 diff 不應重打 API');
+
+    const down = installedRepo();
+    setConfig(down, c => { c.review = { ...c.review, enabled: true, endpoint: 'http://127.0.0.1:1/none', model: 'm', timeoutSec: 5 }; });
+    guardian(down, 'start', 'review down');
+    fillDeclaration(down, { modify: ['src/a.c'] });
+    write(down, 'src/a.c', 'int a(void) { return 3; }\n');
+    const degraded = await guardianAsync(down, 'check');
+    assert.equal(degraded.code, 0, degraded.all);
+    assert.match(read(down, '.guardian/report.md'), /已降級/);
+  } finally {
+    server.close();
+  }
+});
+
+test('finish：上游有新變更時要問使用者；併入後必須重跑 check', () => {
+  const remote = tempDir('remote');
+  git(remote, 'init', '--bare', '--quiet');
+  const dir = installedRepo();
+  git(dir, 'remote', 'add', 'origin', remote);
+  git(dir, 'push', '--quiet', '-u', 'origin', 'main');
+
+  guardian(dir, 'start', 'upstream at finish');
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+  guardian(dir, 'check');
+  commitAll(dir);
+  fillSummary(dir);
+
+  const other = tempDir('other');
+  git(other, 'clone', '--quiet', '--branch', 'main', remote, '.');
+  git(other, 'config', 'user.name', 'other');
+  git(other, 'config', 'user.email', 'other@example.com');
+  write(other, 'src/b.c', 'int b(void) { return 20; }\n');
+  git(other, 'add', '-A');
+  git(other, 'commit', '--quiet', '-m', 'upstream change');
+  assert.equal(git(other, 'push', '--quiet', 'origin', 'HEAD:main').code, 0);
+
+  const ask = guardian(dir, 'finish');
+  assert.equal(ask.code, 1);
+  assert.match(ask.all, /需要使用者決定是否併入/);
+
+  const merged = guardian(dir, 'finish', '--upstream=merge');
+  assert.equal(merged.code, 3, merged.all);
+  assert.match(read(dir, 'src/b.c'), /return 20/);
+
+  const needRecheck = guardian(dir, 'finish');
+  assert.equal(needRecheck.code, 1);
+  assert.match(needRecheck.all, /併入上游後還沒重跑 check/);
+
+  assert.equal(guardian(dir, 'check').code, 0, '上游帶進來的變更不應被算成超出範圍以外的錯誤');
+  const done = guardian(dir, 'finish');
+  assert.equal(done.code, 0, done.all);
+  assert.equal(git(dir, 'symbolic-ref', '--short', 'HEAD').out, 'main');
+  assert.match(read(dir, 'src/a.c'), /return 2/);
+  assert.match(read(dir, 'src/b.c'), /return 20/);
+});
+
+test('worktree 平行作業：主目錄有任務時另開 worktree，finish 併回主線並移除 worktree', () => {
+  const dir = installedRepo();
+  // 主目錄先開一個任務並做到一半
+  guardian(dir, 'start', 'main dir task');
+  const mainTaskBranch = git(dir, 'symbolic-ref', '--short', 'HEAD').out;
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+
+  assert.equal(guardian(dir, 'worktree', 'add', 'bad name!').code, 1);
+  const add = guardian(dir, 'worktree', 'add', 'fix-b');
+  assert.equal(add.code, 0, add.all);
+  assert.match(add.out, /併回 main/, '預設應基於主目錄任務的來源分支，而不是做到一半的任務分支');
+  const wt = add.out.split('\n').find(l => l.includes('位置：')).split('位置：')[1].trim();
+  assert.ok(!wt.toLowerCase().startsWith(dir.toLowerCase()), 'worktree 必須在專案目錄外');
+  assert.match(read(wt, 'src/a.c'), /return 1/, 'worktree 不應帶到主目錄未提交的修改');
+  assert.equal(guardian(dir, 'worktree', 'add', 'fix-b').code, 1, '同名不可重複建立');
+
+  const start = guardian(wt, 'start', 'parallel task');
+  assert.equal(start.code, 0, start.all);
+  fillDeclaration(wt, { modify: ['src/b.c'] });
+  write(wt, 'src/b.c', 'int b(void) { return 22; }\n');
+  assert.equal(guardian(wt, 'check').code, 0);
+  assert.equal(commitAll(wt).code, 0);
+
+  const list = guardian(dir, 'worktree', 'list');
+  assert.match(list.out, /main dir task/);
+  assert.match(list.out, /parallel task/);
+  const busy = guardian(dir, 'worktree', 'remove', 'fix-b');
+  assert.equal(busy.code, 1);
+  assert.match(busy.all, /不能直接移除/);
+
+  fillSummary(wt);
+  // 測試程序的工作目錄不在 worktree 內，所以這裡移除會成功
+  const finish = guardian(wt, 'finish');
+  assert.equal(finish.code, 0, finish.all);
+  assert.match(finish.out, /已移除/);
+  assert.ok(!fs.existsSync(wt), 'worktree 資料夾應已移除');
+  assert.equal(git(dir, 'show', 'main:src/b.c').out, 'int b(void) { return 22; }');
+  assert.equal(git(dir, 'branch', '--list', 'guardian/parallel-task*').out, '');
+
+  // 主目錄的任務不受影響，照常完成
+  assert.equal(git(dir, 'symbolic-ref', '--short', 'HEAD').out, mainTaskBranch);
+  assert.match(read(dir, 'src/a.c'), /return 2/);
+  assert.equal(guardian(dir, 'check').code, 0);
+  assert.equal(commitAll(dir).code, 0);
+  fillSummary(dir);
+  const mainFinish = guardian(dir, 'finish');
+  assert.equal(mainFinish.code, 0, mainFinish.all);
+  assert.match(read(dir, 'src/a.c'), /return 2/);
+  assert.match(read(dir, 'src/b.c'), /return 22/);
+  assert.equal(fs.readdirSync(path.join(dir, '.guardian', 'logs')).length, 2);
+});
+
+test('worktree：主目錄停在目標分支時，改到主目錄合併；主目錄有會被蓋掉的修改就停手', () => {
+  const dir = installedRepo();
+  const add = guardian(dir, 'worktree', 'add', 'feat');
+  const wt = add.out.split('\n').find(l => l.includes('位置：')).split('位置：')[1].trim();
+  guardian(wt, 'start', 'from worktree');
+  fillDeclaration(wt, { modify: ['src/a.c'] });
+  write(wt, 'src/a.c', 'int a(void) { return 3; }\n');
+  guardian(wt, 'check');
+  commitAll(wt);
+  fillSummary(wt);
+
+  // 有人在主目錄（停在 main）改了同一個檔案但還沒提交
+  write(dir, 'src/a.c', 'int a(void) { return 99; }\n');
+  const blocked = guardian(wt, 'finish');
+  assert.equal(blocked.code, 1);
+  assert.match(blocked.all, /無法合併，停手交給人/);
+  assert.match(read(dir, 'src/a.c'), /return 99/, '主目錄未提交的修改不可被動到');
+  assert.ok(fs.existsSync(wt));
+
+  write(dir, 'src/a.c', 'int a(void) { return 1; }\n');
+  const done = guardian(wt, 'finish');
+  assert.equal(done.code, 0, done.all);
+  assert.match(read(dir, 'src/a.c'), /return 3/, '主目錄的檔案應更新為合併後的內容');
+  assert.equal(git(dir, 'status', '--porcelain').out, '');
+  assert.ok(!fs.existsSync(wt));
+  assert.equal(guardian(dir, 'start', 'next').code, 0);
+});
+
+test('背景快照：daemon start / status / stop，同一專案不重複啟動', () => {
+  const dir = installedRepo();
+  assert.equal(guardian(dir, 'daemon', 'status').code, 1);
+  assert.match(guardian(dir, 'start', 'no daemon').out, /背景快照沒有在執行/);
+  try {
+    const started = guardian(dir, 'daemon', 'start');
+    assert.equal(started.code, 0, started.all);
+    assert.equal(guardian(dir, 'daemon', 'status').code, 0);
+    assert.match(guardian(dir, 'daemon', 'start').out, /已在執行/);
+    assert.match(guardian(dir, 'status').out, /背景快照：執行中/);
+  } finally {
+    assert.match(guardian(dir, 'daemon', 'stop').out, /已停止/);
+  }
+  assert.equal(guardian(dir, 'daemon', 'status').code, 1);
+});
+
+test('install 選 IDE：寫入對應的指向檔、不覆蓋既有內容、可重複執行加選', () => {
+  const dir = tempDir('ide');
+  git(dir, 'init', '--quiet');
+  git(dir, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+  git(dir, 'config', 'user.name', 'tester');
+  git(dir, 'config', 'user.email', 'tester@example.com');
+  write(dir, 'CLAUDE.md', '# 我的 Claude 設定\n\n保持簡潔。\n');
+  write(dir, 'main.c', 'int main(void) { return 0; }\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '--quiet', '-m', 'init');
+
+  assert.equal(guardian(dir, 'install', '--ides=nope').code, 2, '不認得的 IDE 名稱要報錯');
+  const first = guardian(dir, 'install', '--ides=kilo,claude');
+  assert.equal(first.code, 0, first.all);
+  assert.match(first.out, /Kilo Code：原生讀取 AGENTS\.md/);
+  const claude = read(dir, 'CLAUDE.md');
+  assert.match(claude, /^@AGENTS\.md\n/, 'Claude Code 用匯入語法載入 AGENTS.md');
+  assert.match(claude, /保持簡潔/, '既有內容保留');
+  assert.ok(!exists(dir, '.kilocode/rules'), 'Kilo 不需要額外的規則檔');
+  assert.equal(git(dir, 'status', '--porcelain').out, '', 'guardian 寫入的檔案應已提交');
+
+  const second = guardian(dir, 'install', '--ides=cursor');
+  assert.equal(second.code, 0, second.all);
+  assert.match(read(dir, '.cursor/rules/guardian.mdc'), /@AGENTS\.md/);
+  const config = JSON.parse(read(dir, '.guardian/config.json'));
+  assert.deepEqual(config.ides, ['kilo', 'claude', 'cursor']);
+  for (const skillDir of ['.kilocode/skills/', '.claude/skills/', '.cursor/skills/']) {
+    assert.ok(config.protectedPaths.includes(skillDir), `${skillDir} 應受保護`);
+  }
+  assert.equal(read(dir, 'CLAUDE.md'), claude, '重複安裝不重複加入');
+  assert.match(guardian(dir, 'install').out, /沒有需要補的項目/);
+  assert.doesNotMatch(guardian(dir, 'status').out, /\[警告\] 保護內容/, 'guardian 自己寫入的內容不應被當成異常');
+});
+
+test('展示關卡：併回主線前需要使用者同意（--approved），決定寫進任務日誌', () => {
+  const dir = installedRepo(undefined, { approval: true });
+  guardian(dir, 'start', 'approval');
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+  guardian(dir, 'check');
+  commitAll(dir);
+  fillSummary(dir);
+
+  const blocked = guardian(dir, 'finish');
+  assert.equal(blocked.code, 1);
+  assert.match(blocked.all, /要先讓使用者看過結果/);
+  assert.match(git(dir, 'symbolic-ref', '--short', 'HEAD').out, /^guardian\//, '還沒同意前不可合併');
+
+  const done = guardian(dir, 'finish', '--approved');
+  assert.equal(done.code, 0, done.all);
+  assert.equal(git(dir, 'symbolic-ref', '--short', 'HEAD').out, 'main');
+  const log = read(dir, `.guardian/logs/${fs.readdirSync(path.join(dir, '.guardian', 'logs'))[0]}`);
+  assert.match(log, /使用者看過結果，同意併回 main/);
+});
+
+test('實驗任務：不用宣告與 check、可自由 commit、不能合併；丟掉後回到開始時的狀態', () => {
+  const dir = installedRepo();
+  write(dir, 'notes.txt', '實驗前就有、還沒提交的筆記\n');
+  const start = guardian(dir, 'start', '--lab', 'try new irq path');
+  assert.equal(start.code, 0, start.all);
+  assert.match(git(dir, 'symbolic-ref', '--short', 'HEAD').out, /^lab\//);
+  assert.ok(!exists(dir, '.guardian/current-task.md'), '實驗沒有宣告檔');
+
+  write(dir, 'src/a.c', 'int a(void) { return 100; }\n');
+  write(dir, 'demo/run.sh', 'echo demo\n');
+  assert.equal(commitAll(dir, 'wip').code, 0, '實驗可以直接 commit');
+  write(dir, 'demo/extra.sh', 'echo extra\n');
+  assert.equal(guardian(dir, 'check').code, 0);
+
+  const merge = guardian(dir, 'finish');
+  assert.equal(merge.code, 1);
+  assert.match(merge.all, /實驗任務不能直接收尾合併/);
+  assert.match(guardian(dir, 'start', 'another').all, /有進行中的實驗/);
+
+  const discard = guardian(dir, 'finish', '--discard');
+  assert.equal(discard.code, 0, discard.all);
+  assert.equal(git(dir, 'symbolic-ref', '--short', 'HEAD').out, 'main');
+  assert.match(read(dir, 'src/a.c'), /return 1/);
+  assert.ok(!exists(dir, 'demo/run.sh') && !exists(dir, 'demo/extra.sh'), '實驗新增的檔案應清掉');
+  assert.match(read(dir, 'notes.txt'), /實驗前就有/, '實驗前就存在的未提交檔案要留著');
+  assert.equal(git(dir, 'branch', '--list', 'lab/*').out, '');
+  assert.equal(git(dir, 'log', '--oneline', 'main').out.split('\n').some(l => /wip/.test(l)), false, '實驗的 commit 不可進主線');
+});
+
+test('實驗轉正：只帶指定的檔案進一般任務，宣告範圍先填好，之後照完整關卡走', () => {
+  const dir = installedRepo();
+  guardian(dir, 'start', '--lab', 'spike');
+  write(dir, 'src/a.c', 'int a(void) { return 100; }\n');
+  write(dir, 'lab/probe.sh', 'echo probe\n');
+  write(dir, 'scratch.txt', '不要留的草稿\n');
+  commitAll(dir, 'spike wip');
+
+  assert.equal(guardian(dir, 'start', 'keep probe', '--from-lab', 'nothing/here').code, 2, '路徑沒有對到任何變更要報錯');
+  assert.match(git(dir, 'symbolic-ref', '--short', 'HEAD').out, /^lab\//, '報錯時實驗要原封不動');
+
+  const promote = guardian(dir, 'start', 'keep probe', '--from-lab', 'lab/', 'src/a.c');
+  assert.equal(promote.code, 0, promote.all);
+  assert.match(git(dir, 'symbolic-ref', '--short', 'HEAD').out, /^guardian\//);
+  assert.match(read(dir, 'src/a.c'), /return 100/);
+  assert.ok(exists(dir, 'lab/probe.sh'));
+  assert.ok(!exists(dir, 'scratch.txt'), '沒被選中的實驗內容不帶過來');
+  const declaration = read(dir, '.guardian/current-task.md');
+  assert.match(declaration, /### 要修改\n\n- src\/a\.c/);
+  assert.match(declaration, /### 要新增\n\n- lab\/probe\.sh/);
+
+  assert.equal(commitAll(dir).code !== 0, true, '轉正後回到一般任務，沒 check 不能 commit');
+  const text = read(dir, '.guardian/current-task.md')
+    .replace('## 2. 入口\n', '## 2. 入口\n\na()\n').replace('## 3. 驗證方式\n', '## 3. 驗證方式\n\nprobe.sh\n').replace('## 4. 不做什麼\n', '## 4. 不做什麼\n\n其他\n');
+  write(dir, '.guardian/current-task.md', text);
+  const check = guardian(dir, 'check');
+  assert.equal(check.code, 0, check.all);
+  assert.equal(commitAll(dir).code, 0);
+  fillSummary(dir);
+  assert.equal(guardian(dir, 'finish').code, 0);
+  assert.ok(exists(dir, 'lab/probe.sh'));
+  assert.equal(git(dir, 'branch', '--list', 'lab/*').out, '');
+});
+
+test('清理：空的閒置 worktree 與過期快照由巡檢自動清掉，有任務的只提醒', () => {
+  const dir = installedRepo();
+  setConfig(dir, c => { c.worktree.idleDays = 0; c.snapshot.keepDays = 0; });
+  const locate = out => out.split('\n').find(l => l.includes('位置：')).split('位置：')[1].trim();
+  const empty = locate(guardian(dir, 'worktree', 'add', 'empty').out);
+  const busy = locate(guardian(dir, 'worktree', 'add', 'busy').out);
+  guardian(busy, 'start', 'busy task');
+  assert.ok(git(dir, 'for-each-ref', 'refs/guardian/snap/').out.length > 0);
+
+  const patrol = guardian(dir, 'daemon', '--once');
+  assert.equal(patrol.code, 0, patrol.all);
+  assert.match(patrol.out, /空的 worktree 已移除/);
+  assert.ok(!fs.existsSync(empty));
+  assert.ok(fs.existsSync(busy), '有任務的 worktree 不可自動移除');
+  assert.match(patrol.out, /還有工作內容，請使用者決定去留/);
+  assert.match(patrol.out, /清掉 \d+ 份過期的快照/);
+  const refs = git(dir, 'for-each-ref', '--format=%(refname)', 'refs/guardian/').out;
+  assert.doesNotMatch(refs, /snap\/main\//, '沒有任務的工作目錄，過期快照應清掉');
+  assert.match(refs, /snap\/busy\//, '進行中任務的快照不可清');
+  assert.match(refs, /baseline\//, '進行中任務的 baseline 不可清');
+  assert.match(guardian(dir, 'status').out, /worktree「busy」已閒置/);
+});
+
+test('實驗在 worktree：主目錄用 --from-lab=<名稱> 帶內容過來，實驗本身不受影響；丟掉時移除 worktree', () => {
+  const dir = installedRepo();
+  const wt = guardian(dir, 'worktree', 'add', 'spike').out.split('\n').find(l => l.includes('位置：')).split('位置：')[1].trim();
+  assert.equal(guardian(wt, 'start', '--lab', 'spike in worktree').code, 0);
+  const labBranch = git(wt, 'symbolic-ref', '--short', 'HEAD').out;
+  write(wt, 'tools/bench.sh', 'echo bench\n');
+  write(wt, 'src/a.c', 'int a(void) { return 55; }\n');
+
+  assert.equal(guardian(dir, 'start', 'x', '--from-lab=no-such-lab').code, 2);
+  const promote = guardian(dir, 'start', 'adopt bench', `--from-lab=${labBranch}`, 'tools/');
+  assert.equal(promote.code, 0, promote.all);
+  assert.ok(exists(dir, 'tools/bench.sh'), '未 commit 的實驗內容也帶得過來');
+  assert.match(read(dir, 'src/a.c'), /return 1/, '沒被選中的不帶');
+  assert.equal(git(wt, 'symbolic-ref', '--short', 'HEAD').out, labBranch, '別處的實驗維持進行中');
+  assert.match(guardian(dir, 'worktree', 'list').out, /實驗：spike in worktree/);
+
+  const discard = guardian(wt, 'finish', '--discard');
+  assert.equal(discard.code, 0, discard.all);
+  assert.ok(!fs.existsSync(wt), '丟掉實驗後 worktree 應移除');
+  assert.equal(git(dir, 'branch', '--list', 'lab/*').out, '');
+});

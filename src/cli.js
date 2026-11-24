@@ -1,0 +1,84 @@
+'use strict';
+
+const { parseArgs } = require('./lib/args');
+const { Blocked, render } = require('./lib/messages');
+const git = require('./lib/git');
+
+const EXIT_BLOCKED = 1;
+const EXIT_ERROR = 2;
+
+const HELP = `
+guardian — AI Guardian 團隊版
+
+一般任務（AI 執行）：
+  guardian start "<任務描述>" [--base=latest|current]   開始任務：建立分支、宣告檔與 baseline
+  guardian scope <modify|add|delete> <路徑...> --reason="<理由>"   範圍鎖定後擴大範圍
+  guardian check                                         本機 CI，全過才發戳記
+  git add -A && git commit -m "<訊息>"                   pre-commit 只比對戳記
+  guardian finish [--approved] [--upstream=merge|skip]   收尾：使用者同意後併回、寫任務日誌
+
+實驗任務（AI 執行）：
+  guardian start --lab "<描述>"                          開實驗分支：不用宣告、不跑關卡、不會被合併
+  guardian finish --discard                              丟掉實驗，回到開始時的狀態
+  guardian start "<任務描述>" --from-lab[=<名稱>] [路徑...]   轉正：把實驗的變更帶進一般任務
+
+復原：
+  guardian snapshot                 立刻建立一份快照
+  guardian restore [<名稱>]         不帶參數列出時間點；帶名稱（或 baseline）還原
+  guardian restore protected        還原被改動的 guardian 規則區塊、設定檔與 skill
+  guardian status [--json]          專案現況
+  guardian daemon start|stop|status 背景快照、巡檢與清理（只寫專案的 .git）
+
+由人執行：
+  guardian install [--ides=kilo,claude,...] [--mode=dev|script]   安裝（可重複執行、可加選 IDE）
+  guardian worktree add <名稱> [--from=<版本>]   平行作業：建立上鎖的 worktree
+  guardian worktree list                 各工作目錄與任務
+  guardian worktree remove <名稱> [--force]      移除（finish 會自動移除，這是補救用）
+  guardian sync [--message="<訊息>"]     SVN 專案：svn update 後記成一筆同步 commit
+  guardian bypass --reason="<理由>"      繞過關卡（寫入稽核紀錄）
+  guardian trust                         確認並提交你手改的設定、規則或 skill
+`;
+
+const COMMANDS = {
+  install: { load: () => require('./commands/install').runInstall, valueFlags: ['ides', 'mode'] },
+  start: { load: () => require('./commands/start').runStart },
+  scope: { load: () => require('./commands/scope').runScope, valueFlags: ['reason'] },
+  check: { load: () => require('./commands/check').runCheck },
+  hook: { load: () => require('./commands/hook').runHook },
+  finish: { load: () => require('./commands/finish').runFinish },
+  snapshot: { load: () => require('./commands/recover').runSnapshot },
+  restore: { load: () => require('./commands/recover').runRestore },
+  daemon: { load: () => require('./commands/recover').runDaemon },
+  status: { load: () => require('./commands/status').runStatus },
+  worktree: { load: () => require('./commands/worktree').runWorktree, valueFlags: ['from'] },
+  sync: { load: () => require('./commands/status').runSync, valueFlags: ['message'] },
+  bypass: { load: () => require('./commands/human').runBypass, valueFlags: ['reason'] },
+  trust: { load: () => require('./commands/human').runTrust },
+};
+
+async function main(argv) {
+  const [name, ...rest] = argv;
+  const command = COMMANDS[name];
+  if (!command) {
+    console.log(HELP);
+    process.exitCode = name && !['help', '--help', '-h'].includes(name) ? EXIT_ERROR : 0;
+    return;
+  }
+  const cwd = process.cwd();
+  try {
+    const code = await command.load()(cwd, parseArgs(rest, command.valueFlags));
+    // daemon 回傳 null 表示要持續執行，不設定結束碼
+    if (code !== null) process.exitCode = code || 0;
+  } catch (e) {
+    if (e instanceof Blocked) {
+      const info = git.locate(cwd);
+      console.error(render(e.messageId, e.vars, { root: info ? info.root : null }));
+      process.exitCode = EXIT_BLOCKED;
+    } else {
+      console.error(`[guardian 錯誤] ${e.message}`);
+      process.exitCode = EXIT_ERROR;
+    }
+  }
+}
+
+module.exports = { main };

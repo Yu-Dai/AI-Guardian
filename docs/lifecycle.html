@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Guardian 團隊版：一個任務的生命旅程</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --line: #dcd9d0; --ink: #1d2327; --muted: #5f6770;
+    --human: #a8500a; --human-bg: #fdf0e1;
+    --ai: #1e4fc2; --ai-bg: #e8eefc;
+    --guard: #0d6f66; --guard-bg: #e1f3f0;
+    --block: #b42318; --block-bg: #fdecea;
+    --code-bg: #efede6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15181b; --panel: #1d2125; --line: #333a41; --ink: #e6e8ea; --muted: #9aa3ad;
+      --human: #f0a860; --human-bg: #3a2a17;
+      --ai: #8fb0ff; --ai-bg: #1c2a4d;
+      --guard: #5fd0c2; --guard-bg: #12332f;
+      --block: #ff8f85; --block-bg: #3f1c19;
+      --code-bg: #272c31;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.75 "Segoe UI", "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+  header { padding: 44px 0 8px; }
+  h1 { font-size: 30px; line-height: 1.3; margin: 0 0 10px; letter-spacing: .01em; }
+  .lede { font-size: 17px; color: var(--muted); max-width: 46em; margin: 0; }
+  nav { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); margin-top: 22px; }
+  nav .wrap { display: flex; flex-wrap: wrap; gap: 4px 18px; padding-top: 10px; padding-bottom: 10px; font-size: 14px; }
+  nav a { color: var(--muted); text-decoration: none; white-space: nowrap; }
+  nav a:hover { color: var(--ink); text-decoration: underline; }
+  main { padding: 8px 0 72px; }
+  section { margin-top: 48px; scroll-margin-top: 56px; }
+  h2 { font-size: 22px; margin: 0 0 6px; }
+  h2 + p.sub { margin: 0 0 18px; color: var(--muted); max-width: 48em; }
+  h3 { font-size: 16px; margin: 0 0 6px; }
+  p { margin: 0 0 10px; }
+  code {
+    font: 13.5px/1.5 "Cascadia Code", Consolas, "SFMono-Regular", Menlo, monospace;
+    background: var(--code-bg); padding: 1px 6px; border-radius: 4px; overflow-wrap: anywhere;
+  }
+  ul { margin: 0; padding-left: 1.2em; }
+  li { margin: 3px 0; }
+  li::marker { color: var(--muted); }
+
+  .who { display: inline-block; font-size: 12.5px; font-weight: 600; padding: 1px 10px; border-radius: 999px; white-space: nowrap; vertical-align: middle; }
+  .who.human { color: var(--human); background: var(--human-bg); }
+  .who.ai { color: var(--ai); background: var(--ai-bg); }
+  .who.guard { color: var(--guard); background: var(--guard-bg); }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; }
+  .scroll { overflow-x: auto; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; color: var(--muted); margin-top: 12px; }
+
+  /* 流程圖 */
+  svg.flow { display: block; min-width: 900px; width: 100%; height: auto; }
+  .flow text { font-family: inherit; fill: var(--ink); }
+  .flow .lane { fill: none; stroke: var(--line); stroke-dasharray: 2 5; }
+  .flow .lane-label { font-size: 13px; font-weight: 600; }
+  .flow .box { stroke-width: 1.5; rx: 9; }
+  .flow .b-human { fill: var(--human-bg); stroke: var(--human); }
+  .flow .b-ai { fill: var(--ai-bg); stroke: var(--ai); }
+  .flow .b-guard { fill: var(--guard-bg); stroke: var(--guard); }
+  .flow .b-note { fill: none; stroke: var(--human); stroke-dasharray: 4 4; }
+  .flow .name { font-size: 14px; font-weight: 650; text-anchor: middle; }
+  .flow .cmd { font-size: 11px; text-anchor: middle; fill: var(--muted); font-family: Consolas, "Cascadia Code", Menlo, monospace; }
+  .flow .note { font-size: 12px; text-anchor: middle; fill: var(--human); }
+  .flow .tick { font-size: 12px; text-anchor: middle; fill: var(--guard); }
+  .flow .arrow { fill: none; stroke: var(--muted); stroke-width: 1.6; }
+  .flow .ask { fill: none; stroke: var(--human); stroke-width: 1.3; stroke-dasharray: 3 4; }
+  .flow .loop { fill: none; stroke: var(--block); stroke-width: 1.6; }
+  .flow .loop-label { font-size: 12px; text-anchor: middle; fill: var(--block); }
+  .flow .head { fill: var(--muted); }
+  .flow .head-loop { fill: var(--block); }
+
+  /* 三層防護 */
+  .layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .layer { border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; background: var(--panel); border-top-width: 4px; }
+  .layer.prevent { border-top-color: var(--human); }
+  .layer.gate { border-top-color: var(--ai); }
+  .layer.recover { border-top-color: var(--guard); }
+  .layer .strength { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+
+  /* 各階段 */
+  .stage { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-top: 16px; overflow: hidden; scroll-margin-top: 56px; }
+  .stage-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
+  .stage-num { font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: .08em; }
+  .stage-head h3 { font-size: 18px; margin: 0; }
+  .stage-body { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .stage-body > div { padding: 16px 22px; }
+  .stage-body > div + div { border-left: 1px solid var(--line); }
+  .col-title { font-size: 13px; font-weight: 700; letter-spacing: .04em; margin-bottom: 6px; }
+  .col-do .col-title { color: var(--guard); }
+  .col-block .col-title { color: var(--block); }
+  .col-keep .col-title { color: var(--muted); }
+  .stage-body li { font-size: 15px; }
+  .then { color: var(--muted); }
+  @media (max-width: 860px) {
+    .stage-body { grid-template-columns: 1fr; }
+    .stage-body > div + div { border-left: 0; border-top: 1px solid var(--line); }
+  }
+
+  /* 六關 */
+  .gates { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 6px 0 4px; padding: 0; list-style: none; counter-reset: gate; }
+  .gates li { counter-increment: gate; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 14px; margin: 0; background: var(--bg); }
+  .gates li::before { content: counter(gate); display: block; font-weight: 700; color: var(--ai); font-size: 13px; }
+  .gates b { display: block; }
+  .gates span { color: var(--muted); font-size: 13px; }
+  .gates li.script-off { opacity: .62; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td.ok { color: var(--guard); font-weight: 600; white-space: nowrap; }
+  td.no { color: var(--block); font-weight: 600; white-space: nowrap; }
+
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .confirm { counter-reset: q; display: grid; gap: 12px; }
+  .q { counter-increment: q; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--human); border-radius: 10px; padding: 14px 18px 14px 54px; position: relative; }
+  .q::before { content: counter(q); position: absolute; left: 18px; top: 13px; font-weight: 700; font-size: 18px; color: var(--human); }
+  .q h3 { margin-bottom: 2px; }
+  .q p { margin: 0; color: var(--muted); font-size: 15px; }
+  .q p b { color: var(--ink); font-weight: 600; }
+  footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--line); padding: 18px 0 40px; }
+</style>
+</head>
+<body>
+
+<header><div class="wrap">
+  <h1>一個任務的生命旅程</h1>
+  <p class="lede">AI Guardian 團隊版目前實際的運作方式：誰在什麼時候做什麼、哪裡會被擋下、出事時怎麼救回來。內容對應現在的程式碼（純 CLI、不綁定 IDE，2026-11-24）。最後一節列出我替你做的決定，請逐條確認。</p>
+</div></header>
+
+<nav><div class="wrap">
+  <a href="#overview">全貌</a>
+  <a href="#layers">防護</a>
+  <a href="#stages">逐階段</a>
+  <a href="#lab">實驗任務</a>
+  <a href="#stamp">戳記</a>
+  <a href="#recover">復原</a>
+  <a href="#parallel">平行作業</a>
+  <a href="#human">只有人能做的事</a>
+  <a href="#where">東西放哪裡</a>
+  <a href="#problems">四個問題</a>
+  <a href="#confirm">請你確認</a>
+</div></nav>
+
+<main><div class="wrap">
+
+<section id="overview">
+  <h2>全貌</h2>
+  <p class="sub">一個任務從頭到尾，人只在三種時刻出現：安裝、AI 來問你或請你看結果、最後送出。其餘由 AI 照流程走，guardian 在每個關卡檢查，背景持續留快照。</p>
+  <div class="panel scroll">
+    <svg class="flow" viewBox="0 0 1040 312" role="img" aria-label="任務流程：人安裝後，AI 依序執行 start、動工、check、commit、finish，最後由人送出。check 沒過會回到動工。guardian 在背景持續快照。">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+        <marker id="ahl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="head-loop" d="M0,0 L10,5 L0,10 z"/></marker>
+      </defs>
+
+      <line class="lane" x1="0" y1="104" x2="1040" y2="104"/>
+      <line class="lane" x1="0" y1="212" x2="1040" y2="212"/>
+      <text class="lane-label" x="8" y="62" style="fill: var(--human)">人</text>
+      <text class="lane-label" x="8" y="154" style="fill: var(--ai)">AI</text>
+      <text class="lane-label" x="8" y="248" style="fill: var(--guard)">guardian</text>
+      <text class="lane-label" x="8" y="266" style="fill: var(--guard)">（背景）</text>
+
+      <!-- 人 -->
+      <rect class="box b-human" x="104" y="34" width="118" height="48"/>
+      <text class="name" x="163" y="56">安裝</text><text class="cmd" x="163" y="72">install（選 IDE）</text>
+      <rect class="box b-note" x="238" y="34" width="118" height="48"/>
+      <text class="note" x="297" y="55">回答：用最新版</text><text class="note" x="297" y="71">或目前版本？</text>
+      <rect class="box b-note" x="506" y="34" width="118" height="48"/>
+      <text class="note" x="565" y="55">聽取回報</text><text class="note" x="565" y="71">（連續 3 次沒過）</text>
+      <rect class="box b-note" x="774" y="34" width="118" height="48"/>
+      <text class="note" x="833" y="55">看結果、同意合併</text><text class="note" x="833" y="71">（要不要併入上游）</text>
+      <rect class="box b-human" x="908" y="34" width="118" height="48"/>
+      <text class="name" x="967" y="56">送出</text><text class="cmd" x="967" y="72">push / svn commit</text>
+
+      <!-- AI -->
+      <rect class="box b-ai" x="238" y="126" width="118" height="48"/>
+      <text class="name" x="297" y="148">開始</text><text class="cmd" x="297" y="164">guardian start</text>
+      <rect class="box b-ai" x="372" y="126" width="118" height="48"/>
+      <text class="name" x="431" y="148">動工</text><text class="cmd" x="431" y="164">填宣告、改檔案</text>
+      <rect class="box b-ai" x="506" y="126" width="118" height="48"/>
+      <text class="name" x="565" y="148">檢查</text><text class="cmd" x="565" y="164">guardian check</text>
+      <rect class="box b-ai" x="640" y="126" width="118" height="48"/>
+      <text class="name" x="699" y="148">提交</text><text class="cmd" x="699" y="164">git commit</text>
+      <rect class="box b-ai" x="774" y="126" width="118" height="48"/>
+      <text class="name" x="833" y="148">收尾</text><text class="cmd" x="833" y="164">guardian finish</text>
+
+      <!-- 主線箭頭 -->
+      <path class="arrow" d="M163,82 V150 H236" marker-end="url(#ah)"/>
+      <path class="arrow" d="M356,150 H370" marker-end="url(#ah)"/>
+      <path class="arrow" d="M490,150 H504" marker-end="url(#ah)"/>
+      <path class="arrow" d="M624,150 H638" marker-end="url(#ah)"/>
+      <path class="arrow" d="M758,150 H772" marker-end="url(#ah)"/>
+      <path class="arrow" d="M892,150 H967 V84" marker-end="url(#ah)"/>
+
+      <!-- 需要人回答 -->
+      <line class="ask" x1="297" y1="82" x2="297" y2="126"/>
+      <line class="ask" x1="565" y1="82" x2="565" y2="126"/>
+      <line class="ask" x1="833" y1="82" x2="833" y2="126"/>
+
+      <!-- 沒過就回去改 -->
+      <path class="loop" d="M565,174 C565,200 431,200 431,176" marker-end="url(#ahl)"/>
+      <text class="loop-label" x="498" y="207">沒過：照訊息修正後重跑</text>
+
+      <!-- guardian 背景 -->
+      <rect class="box b-guard" x="238" y="228" width="654" height="32"/>
+      <text class="name" x="565" y="249" style="font-size: 13px; font-weight: 600">背景快照：有變動就留一份，存在專案自己的 .git 裡</text>
+      <text class="tick" x="163" y="249">第一份快照</text>
+      <text class="tick" x="297" y="284">baseline</text>
+      <text class="tick" x="565" y="284">檢查前快照</text>
+      <text class="tick" x="565" y="300">通過才發戳記</text>
+      <text class="tick" x="699" y="284">只比對戳記</text>
+      <text class="tick" x="833" y="284">任務日誌</text>
+      <text class="tick" x="833" y="300">最後一份快照</text>
+    </svg>
+  </div>
+  <div class="legend">
+    <span><span class="who human">人</span> 同仁本人在終端機操作</span>
+    <span><span class="who ai">AI</span> IDE 裡的模型下指令</span>
+    <span><span class="who guard">guardian</span> 工具自動做的事</span>
+    <span>虛線框：AI 被擋下後必須來問人的時刻</span>
+  </div>
+</section>
+
+<section id="layers">
+  <h2>一份約定，兩層防護</h2>
+  <p class="sub">guardian 不限制 AI 能用的指令。它只做兩件事：驗結果，以及留後路。</p>
+  <div class="layers">
+    <div class="layer prevent">
+      <div class="strength">約定　軟性，靠 AI 配合</div>
+      <h3>AGENTS.md 裡的一段流程說明</h3>
+      <p>安裝時在專案根目錄的 <code>AGENTS.md</code> 寫入一段有標記的區塊，說明流程與分工（例如送出由人執行）。各 IDE 都透過它讀到同一份內容。</p>
+      <p class="then">沒有任何工具層的指令攔阻。AI 不照做時，靠下面兩層。</p>
+    </div>
+    <div class="layer gate">
+      <div class="strength">關卡層　沒過就擋</div>
+      <h3>四個關卡，每次擋下都給四段式訊息</h3>
+      <p><code>start</code>、<code>check</code>、<code>commit</code>、<code>finish</code>。訊息固定說明：哪裡沒過、為什麼有這條、下一步、禁止的捷徑。</p>
+      <p class="then">AI 用 <code>--no-verify</code> 可以跳過 commit 那一關，但 finish 會逐筆抓出來。</p>
+    </div>
+    <div class="layer recover">
+      <div class="strength">復原層　不靠 AI 配合</div>
+      <h3>擋不住時救得回來</h3>
+      <p>工作區的內容定時凍結成快照，存在專案自己的 <code>.git</code> 裡。檔案被刪、被改壞、worktree 被刪掉，都能取回。</p>
+      <p class="then">界線：整個專案資料夾（或 <code>.git</code>）被刪除時無法復原。背景快照需要有人執行一次 <code>guardian daemon start</code>。</p>
+    </div>
+  </div>
+</section>
+
+<section id="stages">
+  <h2>逐階段說明</h2>
+  <p class="sub">每個階段分三欄：guardian 做什麼、什麼情況會擋下（以及接下來該怎麼辦）、這一步留下了什麼。</p>
+
+  <article class="stage" id="s0">
+    <div class="stage-head"><span class="stage-num">階段 0</span><h3>安裝</h3><code>guardian install</code><span class="who human">人</span></div>
+    <div class="stage-body">
+      <div class="col-do"><div class="col-title">做什麼</div><ul>
+        <li>同仁在專案資料夾（任何子目錄皆可）手動執行。</li>
+        <li>自動判斷環境：已是 git 就直接用；是 SVN 工作目錄就在最上層疊一層本機 git 並產生 <code>.gitignore</code>；都不是就建新的。</li>
+        <li>詢問要支援哪些 IDE（可複選），或用 <code>--ides=kilo,claude</code> 直接指定。</li>
+        <li>在 <code>AGENTS.md</code> 寫入 guardian 的流程區塊；為不會原生讀取它的 IDE 寫一個指向檔（例如 Claude Code 是在 <code>CLAUDE.md</code> 加一行 <code>@AGENTS.md</code>）。</li>
+        <li>寫入設定檔與 pre-commit hook，記下保護內容的 hash，留第一份快照。</li>
+      </ul></div>
+      <div class="col-block"><div class="col-title">不會做的事</div><ul>
+        <li>不覆蓋 <code>AGENTS.md</code>、<code>CLAUDE.md</code> 裡你原有的內容，只加自己那一段或那一行。</li>
+        <li>不改任何 IDE 的權限或指令設定。</li>
+        <li>不啟動背景程序，不在專案外建立任何東西。</li>
+        <li>重複執行只補缺少的；可以用來加選 IDE。</li>
+        <li>已有別的 pre-commit hook 時不覆蓋，改為提示你手動加一行。</li>
+      </ul></div>
+      <div class="col-keep"><div class="col-title">留下什麼</div><ul>
+        <li><code>AGENTS.md</code> 裡的 guardian 區塊</li>
+        <li>所選 IDE 的指向檔</li>
+        <li><code>.guardian/config.json</code></li>
+        <li>新專案與 SVN：現有內容成為 main 的第一筆 commit。既有 git：guardian 寫入的檔案自己提交成一筆（你有未提交修改的檔案除外）。</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <article class="stage" id="s1">
+    <div class="stage-head"><span class="stage-num">階段 1</span><h3>開始任務</h3><code>guardian start "任務描述"</code><span class="who ai">AI</span></div>
+    <div class="stage-body">
+      <div class="col-do"><div class="col-title">做什麼</div><ul>
+        <li>fetch 上游看有沒有進版，但不自動更新。</li>
+        <li>記下「基於哪一版、完成後回哪裡」。基於分支就併回該分支；基於 tag 或舊 commit 則不合併。</li>
+        <li>開任務分支 <code>guardian/&lt;名稱&gt;-&lt;日期&gt;</code>。</li>
+        <li>把當下的工作區凍結成 baseline。這時已存在、還沒 commit 的改動也算進去，之後不會算在 AI 頭上。</li>
+        <li>產生宣告檔讓 AI 填。</li>
+      </ul></div>
+      <div class="col-block"><div class="col-title">什麼情況會擋下</div><ul>
+        <li><b>本機落後上游</b> <span class="then">→ AI 必須問你「用最新版還是目前版本」，再帶 <code>--base=latest</code> 或 <code>--base=current</code> 重跑。你的回答會寫進任務日誌。</span></li>
+        <li><b>這個目錄已有任務</b> <span class="then">→ 先做完；要平行就由你開 worktree。</span></li>
+        <li><b>選了最新版但本機與上游分歧</b> <span class="then">→ 停手交給你。</span></li>
+        <li><b>還沒安裝</b> <span class="then">→ 請你執行 install。</span></li>
+      </ul></div>
+      <div class="col-keep"><div class="col-title">留下什麼</div><ul>
+        <li>任務分支</li>
+        <li><code>.guardian/current-task.md</code>（宣告檔，不進版控）</li>
+        <li>baseline（存在專案的 .git 裡）</li>
+        <li>任務狀態（在 <code>.git</code> 內）</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <article class="stage" id="s2">
+    <div class="stage-head"><span class="stage-num">階段 2</span><h3>動工</h3><span class="who ai">AI</span></div>
+    <div class="stage-body">
+      <div class="col-do"><div class="col-title">AI 要做的事</div><ul>
+        <li>先填宣告的四欄：<b>範圍</b>（要修改、要新增、要刪除的檔案）、<b>入口</b>、<b>驗證方式</b>、<b>不做什麼</b>。</li>
+        <li>只改宣告範圍內的檔案。</li>
+        <li>範圍鎖定後發現不夠：<code>guardian scope add 路徑 --reason="理由"</code>。</li>
+      </ul></div>
+      <div class="col-block"><div class="col-title">這個階段不即時阻擋</div><ul>
+        <li>編輯當下擋不到，超出範圍的改動留到 check 抓。</li>
+        <li>背景快照持續進行，改壞了可以回到任一份。</li>
+        <li><b>擴大範圍沒有理由</b> <span class="then">→ 擋下。</span></li>
+        <li><b>想把整個專案宣告成範圍</b>（<code>**</code>） <span class="then">→ 擋下。</span></li>
+      </ul></div>
+      <div class="col-keep"><div class="col-title">留下什麼</div><ul>
+        <li>填好的宣告</li>
+        <li>每一次範圍擴大的時間、路徑、理由</li>
+        <li>背景快照（有啟動的話）</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <article class="stage" id="s3">
+    <div class="stage-head"><span class="stage-num">階段 3</span><h3>檢查（本機 CI）</h3><code>guardian check</code><span class="who ai">AI</span></div>
+    <div style="padding: 16px 22px 4px">
+      <p>由便宜到貴依序跑六關，前一關沒過就停。全過才發戳記。</p>
+      <ol class="gates">
+        <li><b>宣告填完了嗎</b><span>第一次通過時鎖定範圍</span></li>
+        <li><b>範圍比對</b><span>超出範圍、未宣告的刪除、碰到保護路徑</span></li>
+        <li><b>靜態檢查</b><span>TODO 類標記、舊版檔名、衝突標記、機密檔（.env、金鑰）；只看新增的行與檔案</span></li>
+        <li class="script-off"><b>編譯</b><span>有設定指令才跑</span></li>
+        <li class="script-off"><b>smoke test</b><span>guardian 親自執行並存下輸出</span></li>
+        <li class="script-off"><b>AI review</b><span>公司 LLM 審 diff；預設關閉</span></li>
+      </ol>
+      <p class="then" style="font-size: 14px">變淡的三關在「腳本與分析模式」不執行。</p>
+    </div>
+    <div class="stage-body" style="border-top: 1px solid var(--line)">
+      <div class="col-do"><div class="col-title">其他設計</div><ul>
+        <li>開跑前先留一份快照。</li>
+        <li>AI review 的每條指控都要引得出新增行的行號，引不出的直接丟掉。同一份 diff 的結果有快取，重跑不會變。API 掛掉就略過這關並留紀錄。</li>
+        <li>標記為「人工確認」的 smoke 項目（例如上板驗證）不執行、不擋，但會列在報告與日誌。</li>
+      </ul></div>
+      <div class="col-block"><div class="col-title">沒過的時候</div><ul>
+        <li>印出四段式訊息，AI 照「下一步」修正後重跑。</li>
+        <li><b>同一條規則連續沒過 3 次</b> <span class="then">→ 訊息改成「停手，向使用者回報」。</span></li>
+        <li><b>檢查途中檔案變了</b>（編譯產物沒被忽略） <span class="then">→ 不發戳記，請你補 <code>.gitignore</code>。</span></li>
+      </ul></div>
+      <div class="col-keep"><div class="col-title">留下什麼</div><ul>
+        <li><code>.guardian/report.md</code>：人和 AI 讀同一份</li>
+        <li>編譯與 smoke 的完整輸出</li>
+        <li>通過時：一枚戳記</li>
+        <li>每次 check 的結果紀錄</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <article class="stage" id="s4">
+    <div class="stage-head"><span class="stage-num">階段 4</span><h3>提交</h3><code>git add -A &amp;&amp; git commit</code><span class="who ai">AI</span></div>
+    <div class="stage-body">
+      <div class="col-do"><div class="col-title">做什麼</div><ul>
+        <li>pre-commit hook 不跑任何檢查，只問一件事：準備 commit 的內容，是不是通過 check 的那一份？</li>
+        <li>所以幾乎不花時間。耗時的編譯、smoke、AI review 都在 check。</li>
+      </ul></div>
+      <div class="col-block"><div class="col-title">什麼情況會擋下</div><ul>
+        <li><b>沒有進行中的任務</b> <span class="then">→ 先 start。</span></li>
+        <li><b>還沒通過 check</b> <span class="then">→ 先 check。</span></li>
+        <li><b>check 之後動過任何一行，或只 commit 一部分</b> <span class="then">→ 重跑 check，或 <code>git add -A</code> 整包提交。</span></li>
+      </ul></div>
+      <div class="col-keep"><div class="col-title">擋不住的情況</div><ul>
+        <li><code>git commit --no-verify</code> 會跳過 hook，AI 也下得了這個指令。</li>
+        <li>對策在 finish：逐筆檢查，沒戳記的 commit 不讓收尾。繞過只是把阻擋延後。</li>
+        <li>腳本與分析模式沒有這一關。</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <article class="stage" id="s5">
+    <div class="stage-head"><span class="stage-num">階段 5</span><h3>收尾與交接</h3><code>guardian finish</code> → <code>guardian finish --approved</code><span class="who ai">AI</span></div>
+    <div class="stage-body">
+      <div class="col-do"><div class="col-title">做什麼</div><ul>
+        <li>確認工作目錄乾淨、每筆 commit 都有戳記、AI 填了完成摘要。</li>
+        <li><b>展示關卡</b>：要併回主線時先擋下，AI 向你展示結果，你同意後 AI 才帶 <code>--approved</code> 完成合併。</li>
+        <li>依設定收尾，三選一：併回目標分支（預設）、保留分支請人開 PR、保留分支交給人。</li>
+        <li>寫任務日誌並提交。事實由 guardian 填，AI 只寫「做了什麼、為什麼、遺留問題」。</li>
+        <li>留最後一份快照；在 worktree 裡則移除該 worktree。</li>
+        <li>SVN 專案：列出要 <code>svn add</code> 與 <code>svn delete</code> 的檔案。</li>
+      </ul></div>
+      <div class="col-block"><div class="col-title">什麼情況會擋下</div><ul>
+        <li><b>有 commit 沒有戳記</b> <span class="then">→ 停手回報。</span></li>
+        <li><b>你還沒同意合併</b> <span class="then">→ AI 先展示：改了什麼、怎麼試、報告重點、還有什麼沒做。</span></li>
+        <li><b>上游有新變更</b> <span class="then">→ AI 必須問你要不要併入，再帶 <code>--upstream=merge</code> 或 <code>skip</code>。併入後戳記失效，要重跑 check。</span></li>
+        <li><b>合併衝突</b> <span class="then">→ 取消合併，列出衝突檔案與雙方改動，交給你。AI 不解衝突。</span></li>
+        <li><b>本機 main 與遠端分歧</b> <span class="then">→ 停手交給你。</span></li>
+        <li><b>主目錄有會被合併蓋掉的修改</b> <span class="then">→ 停手交給你。</span></li>
+      </ul></div>
+      <div class="col-keep"><div class="col-title">留下什麼</div><ul>
+        <li><code>.guardian/logs/&lt;任務&gt;.md</code>：進版控，一任務一檔</li>
+        <li>主線上一筆合併 commit（併回模式）</li>
+        <li>最後一份快照（保留 30 天）</li>
+        <li>宣告檔與報告檔刪除，任務狀態歸檔</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <article class="stage" id="s6">
+    <div class="stage-head"><span class="stage-num">階段 6</span><h3>送出</h3><code>git push</code> 或 <code>svn commit</code><span class="who human">人</span></div>
+    <div class="stage-body">
+      <div class="col-do"><div class="col-title">做什麼</div><ul>
+        <li>送到團隊版控的動作一律由你執行。finish 結束時會印出該下的指令。</li>
+        <li>SVN：照 finish 列出的清單 <code>svn add</code>、<code>svn delete</code>，再 <code>svn commit</code>。</li>
+      </ul></div>
+      <div class="col-block"><div class="col-title">AI 不做</div><ul>
+        <li>不 pull、不 rebase、不 push。</li>
+        <li>不 <code>svn update</code>、不 <code>svn commit</code>。</li>
+        <li>這是 AGENTS.md 裡的約定，沒有工具層的攔阻。</li>
+      </ul></div>
+      <div class="col-keep"><div class="col-title">SVN 的更新</div><ul>
+        <li>你自己決定何時 <code>svn update</code>。</li>
+        <li>更新後執行 <code>guardian sync</code>，把變更記成一筆同步 commit（只能在沒有任務時）。</li>
+      </ul></div>
+    </div>
+  </article>
+</section>
+
+<section id="lab">
+  <h2>實驗任務</h2>
+  <p class="sub">想先試做、看到結果再決定要不要正式做時用。任務分支本身就是隔離的實驗場，不需要專案裡有固定的 lab 目錄。</p>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>步驟</th><th>誰</th><th>發生什麼</th></tr></thead>
+      <tbody>
+        <tr><td><code>guardian start --lab "試試看 X"</code></td><td><span class="who ai">AI</span></td><td>開實驗分支 <code>lab/…</code>。不用填宣告、不跑 check、commit 不擋，只有快照保護。建議開在 worktree 裡，主目錄完全不受影響。</td></tr>
+        <tr><td>實驗、展示</td><td><span class="who ai">AI</span></td><td>把結果給你看。這是「先感受結果、對齊認知」的時刻。</td></tr>
+        <tr><td>你決定：丟掉</td><td><span class="who human">人</span> 決定</td><td><code>guardian finish --discard</code>。工作區回到實驗開始時的狀態（實驗前就有的未提交改動會留著），分支刪除。內容留在快照裡直到保留期滿，反悔還來得及。</td></tr>
+        <tr><td>你決定：整個可行</td><td><span class="who human">人</span> 決定</td><td><code>guardian start "任務描述" --from-lab</code>。開一般任務，把實驗的變更全部帶過來，宣告的範圍先填好。</td></tr>
+        <tr><td>你決定：只有幾個檔案值得留</td><td><span class="who human">人</span> 決定</td><td><code>guardian start "任務描述" --from-lab lab/ tools/x.sh</code>。只帶指定的路徑，其餘隨實驗消失。</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="two" style="margin-top: 16px">
+    <div class="panel">
+      <h3>進主線只有一條路</h3>
+      <p>實驗分支永遠不能合併。不管是正式修改還是留下來重複使用的工具，都要轉成一般任務、通過完整關卡才能進主線。實驗時寫得隨便沒關係，留下來的就要達到標準。</p>
+    </div>
+    <div class="panel">
+      <h3>留下來的東西放哪裡</h3>
+      <p>建議放在設定檔 <code>lab.dir</code> 指定的目錄（預設 <code>lab/</code>），但程式不強制，專案可以改成 <code>tools/</code> 或任何既有目錄。進了主線就是一般檔案，沒有豁免。驗證腳本可以再登記成 smoke 項目，之後每次 check 由 guardian 執行。</p>
+    </div>
+  </div>
+  <p class="then" style="margin-top: 12px">轉正是「整檔取用」，不是合併。實驗基於的版本和新任務不同時，guardian 會提醒你檢查有沒有蓋掉較新的修改。轉正不搬檔案，所以約定是：要留下來的修改實驗時就寫在正式位置，轉正後先整理再 check。</p>
+</section>
+
+<section id="stamp">
+  <h2>戳記怎麼運作</h2>
+  <p class="sub">戳記是「通過 check 當下，整個工作區內容的 hash」。它不是一個「已通過」的開關，而是綁在內容上：內容變了，戳記自然不符。</p>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>情境</th><th>commit</th><th>原因</th></tr></thead>
+      <tbody>
+        <tr><td>check 通過 → <code>git add -A</code> → commit</td><td class="ok">放行</td><td>要提交的內容與戳記相同</td></tr>
+        <tr><td>check 通過 → 又改了一行 → commit</td><td class="no">擋下</td><td>內容與戳記不同，必須重跑 check</td></tr>
+        <tr><td>check 通過 → 只 <code>git add</code> 其中幾個檔案 → commit</td><td class="no">擋下</td><td>要提交的內容不是完整的工作區</td></tr>
+        <tr><td>沒跑 check 就 commit</td><td class="no">擋下</td><td>沒有戳記</td></tr>
+        <tr><td>實驗任務（<code>start --lab</code>）裡 commit</td><td class="ok">放行</td><td>實驗不經關卡；它的分支不會被合併</td></tr>
+        <tr><td><code>git commit --no-verify</code></td><td class="ok">放行</td><td>hook 被跳過；但 finish 會發現這筆 commit 沒有戳記而擋下</td></tr>
+        <tr><td>由人執行 <code>guardian bypass --reason="…"</code> 後 commit</td><td class="ok">放行</td><td>發出標記為「繞過」的戳記，寫入稽核紀錄與任務日誌</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="recover">
+  <h2>復原：出事時怎麼救</h2>
+  <p class="sub">快照是把整個工作區（含還沒 commit 的檔案，扣除被忽略的）凍結成一個時間點，不影響你正在用的分支與暫存區。</p>
+  <div class="two">
+    <div class="panel">
+      <h3>什麼時候會留快照</h3>
+      <ul>
+        <li>安裝完成時</li>
+        <li>任務或實驗開始時（baseline）</li>
+        <li>每次 check 開跑前</li>
+        <li>每次還原前（所以還原本身也能反悔）</li>
+        <li>任務收尾、實驗丟棄或轉正時</li>
+        <li>手動：<code>guardian snapshot</code></li>
+        <li><b>背景：每 300 秒巡一輪，有變動的工作目錄就留一份</b>（需要 <code>guardian daemon start</code>）</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h3>怎麼還原</h3>
+      <ul>
+        <li><code>guardian restore</code>：列出可還原的時間點</li>
+        <li><code>guardian restore baseline</code>：回到任務開始時</li>
+        <li><code>guardian restore &lt;名稱&gt;</code>：回到某一份快照</li>
+        <li><code>guardian restore protected</code>：還原被改動的 guardian 規則區塊、設定檔與 skill</li>
+      </ul>
+      <p class="then" style="margin-top: 10px">還原只動已追蹤的檔案。該時間點之後才新增的檔案不會被刪除，寧可多留。</p>
+    </div>
+  </div>
+  <div class="two" style="margin-top: 16px">
+    <div class="panel">
+      <h3>快照存在哪裡</h3>
+      <p>專案自己的 <code>.git</code> 裡，掛在 <code>refs/guardian/</code> 底下。它們不在任何分支上、不會被 push、也不會被 git 自動回收。各 worktree 的快照也存在主目錄的 <code>.git</code>，所以 worktree 資料夾被刪掉仍然救得回來。</p>
+      <p class="then">不備份到專案外。整個專案資料夾（或 <code>.git</code>）被刪除時無法復原。</p>
+    </div>
+    <div class="panel">
+      <h3>誰清、什麼時候清</h3>
+      <ul>
+        <li>超過 30 天、且不屬於進行中任務的快照：背景巡檢自動清掉。</li>
+        <li>進行中任務的快照與 baseline：不清。</li>
+      </ul>
+      <p class="then" style="margin-top: 10px">沒有背景快照時的缺口：AI 在 start 之後、第一次 check 之前把東西改壞，只能回到 baseline，中間的進度救不回來。</p>
+    </div>
+  </div>
+</section>
+
+<section id="parallel">
+  <h2>平行作業</h2>
+  <p class="sub">一個目錄同時只能有一個任務。要同時進行第二件事，由你開 worktree；AI 的工作階段綁在編輯器開啟的資料夾上，無法自己換過去。</p>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>步驟</th><th>誰</th><th>發生什麼</th></tr></thead>
+      <tbody>
+        <tr><td><code>guardian worktree add fix-irq</code></td><td><span class="who human">人</span></td><td>在 <code>~/.ai-guardian/worktrees/&lt;專案&gt;/fix-irq/</code> 建立並上鎖。預設基於主線；主目錄若有做到一半的任務，用的是該任務的來源分支，不會帶到未完成的改動。</td></tr>
+        <tr><td>用新的編輯器視窗開啟該資料夾</td><td><span class="who human">人</span></td><td>例如 <code>code "&lt;位置&gt;"</code></td></tr>
+        <tr><td>一般任務或實驗任務</td><td><span class="who ai">AI</span></td><td>與主目錄完全相同的流程，兩邊的任務狀態各自獨立，戳記與快照共用主目錄的 <code>.git</code>。</td></tr>
+        <tr><td><code>guardian finish</code></td><td><span class="who ai">AI</span></td><td>併回主線：目標分支若取出在主目錄，就到主目錄合併。接著自動移除這個 worktree。</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="panel scroll" style="margin-top: 16px">
+    <h3>worktree 誰清、什麼時候清</h3>
+    <table>
+      <thead><tr><th>情況</th><th>誰清</th><th>什麼時候</th></tr></thead>
+      <tbody>
+        <tr><td>任務正常結束（finish，或丟掉實驗）</td><td><span class="who guard">guardian</span></td><td>當下自動移除</td></tr>
+        <tr><td>任務已結束，但當下刪不掉（資料夾還開在編輯器裡）</td><td><span class="who guard">guardian</span></td><td>背景巡檢每輪重試，刪掉為止</td></tr>
+        <tr><td>沒有任務、沒有未提交修改的空 worktree</td><td><span class="who guard">guardian</span></td><td>閒置超過 7 天</td></tr>
+        <tr><td>還有任務或未提交修改，但很久沒動</td><td><span class="who human">人</span></td><td><code>guardian status</code> 與 <code>worktree list</code> 會標出閒置天數，由你執行 <code>guardian worktree remove 名稱 --force</code>（移除前先留快照）</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="then" style="margin-top: 12px">原則：guardian 絕不自動刪除還有工作內容的 worktree。worktree 是專案外唯一的東西，它不是備份。</p>
+</section>
+
+<section id="human">
+  <h2>只有人能做的事</h2>
+  <p class="sub">分成兩種強度。「硬性」是程式會檢查：必須在互動式終端機，並輸入螢幕上隨機產生的確認碼；AI 透過 Kilo 下的指令沒有終端機，過不了。「約定」是靠 AGENTS.md 的說明，程式本身不擋。</p>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>指令</th><th>強度</th><th>用途</th></tr></thead>
+      <tbody>
+        <tr><td><code>guardian bypass --reason="…"</code></td><td>硬性</td><td>繞過關卡。為目前內容發出標記為「繞過」的戳記，寫入稽核紀錄。</td></tr>
+        <tr><td><code>guardian trust</code></td><td>硬性</td><td>你手改設定檔、guardian 規則區塊或 skill 之後，確認「這是我改的」。更新 hash 紀錄並替你提交這幾個檔案。有進行中的任務時不能用。</td></tr>
+        <tr><td><code>guardian worktree remove 名稱 --force</code></td><td>硬性</td><td>移除還有任務或未提交修改的 worktree。移除前先留快照。</td></tr>
+        <tr><td><code>guardian worktree add / remove</code></td><td>約定</td><td>建立與移除 worktree。</td></tr>
+        <tr><td><code>guardian install</code>、<code>guardian sync</code></td><td>約定</td><td>安裝；SVN 更新後記成同步 commit。</td></tr>
+        <tr><td><code>git push</code>、<code>svn commit</code>、<code>svn update</code></td><td>約定</td><td>送出與更新。</td></tr>
+        <tr><td>解合併衝突</td><td>約定</td><td>guardian 遇到衝突一律取消合併並交給你。</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="then" style="margin-top: 12px">誠實的界線：AI 和你是同一個作業系統使用者，蓄意的話能直接改 <code>.git/guardian/</code> 裡的狀態檔。這套設計擋的是「照規則走但會犯錯」的弱模型，不是蓄意繞過。</p>
+</section>
+
+<section id="where">
+  <h2>東西放哪裡</h2>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>位置</th><th>內容</th><th>進版控</th></tr></thead>
+      <tbody>
+        <tr><td><code>AGENTS.md</code></td><td>規則本體。guardian 只維護其中一段有標記的區塊，其餘是團隊自己的內容</td><td>是</td></tr>
+        <tr><td><code>CLAUDE.md</code>、<code>.cursor/rules/guardian.mdc</code> 等</td><td>所選 IDE 的指向檔，內容只是把 AGENTS.md 引進來</td><td>是</td></tr>
+        <tr><td><code>.guardian/config.json</code></td><td>專案設定：模式、IDE、編譯指令、smoke 項目、AI review、收尾方式、保護路徑、保留天數</td><td>是</td></tr>
+        <tr><td><code>.guardian/logs/&lt;任務&gt;.md</code></td><td>任務日誌，一任務一檔，多人不會衝突</td><td>是</td></tr>
+        <tr><td><code>.guardian/current-task.md</code></td><td>進行中的宣告檔</td><td>否</td></tr>
+        <tr><td><code>.guardian/report.md</code></td><td>最近一次 check 的報告</td><td>否</td></tr>
+        <tr><td><code>.git/guardian/</code></td><td>任務狀態、戳記、稽核紀錄、保護內容的 hash、編譯與 smoke 輸出</td><td>否，且不會出現在任何 diff</td></tr>
+        <tr><td><code>.git</code> 的 <code>refs/guardian/</code></td><td>baseline 與所有快照</td><td>否，不在分支上、不會被 push</td></tr>
+        <tr><td><code>~/.ai-guardian/worktrees/</code></td><td>平行作業的 worktree</td><td>專案目錄外</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="problems">
+  <h2>同仁回報的四個問題，現在怎麼對應</h2>
+  <div class="panel scroll">
+    <table>
+      <thead><tr><th>問題</th><th>擋</th><th>救</th></tr></thead>
+      <tbody>
+        <tr><td>亂改 skill 與規則</td><td>所選 IDE 的 skill 目錄是保護路徑，AGENTS.md 的 guardian 區塊也受保護；任務中碰到就在 check 擋下</td><td>hash 比對發現改動（<code>guardian status</code>）；<code>guardian restore protected</code> 還原</td></tr>
+        <tr><td>亂刪檔案</td><td>未宣告的刪除在 check 擋下</td><td>從 baseline 或快照還原</td></tr>
+        <tr><td>誤砍 worktree</td><td>只由 guardian 建立與移除、上鎖、放在專案目錄外</td><td>每個 worktree 的快照都存在主目錄的 <code>.git</code> 裡</td></tr>
+        <tr><td>補丁、殭屍碼、技術債</td><td>靜態檢查（字面可辨識的）加 AI review（語意類）；實驗內容不能直接進主線</td><td>不適用</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="then" style="margin-top: 12px">不在系統內：Web UI、公用 skill 的安裝、任何 IDE 的指令拒絕清單、專案外的備份、固定的目錄結構。原因與紀錄在 PROJECT.md 的「歷史轉向」。</p>
+</section>
+
+<section id="confirm">
+  <h2>請你確認的地方</h2>
+  <p class="sub">以下是討論中沒有明講、我先替你決定的行為。前幾輪已經定案的（展示關卡、實驗任務、快照位置、清理規則）不再列出。</p>
+  <div class="confirm">
+    <div class="q"><h3>AGENTS.md 放流程約定加 5 句做事原則（已確認）</h3><p><b>現況：</b>除了流程與分工，區塊裡有 5 句原則：不清楚先問、只做要求的事、先找專案裡現成的、修 bug 找根因、影響專案外的操作先取得同意。舊版其餘的行為準則、硬性規則與個人偏好不帶入；團隊想加的寫在區塊外，guardian 不會動。</p></div>
+    <div class="q"><h3>非互動環境沒指定 IDE 時，只寫 AGENTS.md</h3><p><b>現況：</b>在終端機手動安裝會詢問 IDE 且必須選。由腳本或 AI 執行、又沒帶 <code>--ides</code> 時不會報錯，只寫 AGENTS.md，之後可再加選。</p></div>
+    <div class="q"><h3>各 IDE 的指向檔沿用舊版對照，沒有逐一實機確認</h3><p><b>現況：</b>Kilo Code 與 Codex 視為原生讀取 AGENTS.md；Claude Code、Cursor、Windsurf、Roo、Antigravity、ELI 各寫一個指向檔。多寫一個指向檔無害，但如果有 IDE 其實不讀，規則就不會生效，需要你們在實際環境確認。</p></div>
+    <div class="q"><h3>AI 可以自己擴大範圍，只要附理由</h3><p><b>現況：</b>範圍鎖定後，AI 執行 <code>guardian scope … --reason</code> 就能擴大，不需要你同意，只留紀錄。你會在展示關卡與任務日誌看到。</p></div>
+    <div class="q"><h3>commit 必須整包提交</h3><p><b>現況：</b>戳記綁的是整個工作區，所以只能 <code>git add -A</code> 後 commit，不能分批。實驗任務不受此限。</p></div>
+    <div class="q"><h3>沒有任務時，連你本人也不能直接 commit</h3><p><b>現況：</b>開發模式下 pre-commit 一律要求有任務，你要直接提交得先 <code>guardian bypass</code>。<b>另一種做法：</b>沒有任務時放行；代價是「AI 沒跑 start 就改 code」在 commit 時擋不到。</p></div>
+    <div class="q"><h3>轉正是整檔取用，不是合併（已確認）</h3><p><b>現況：</b><code>--from-lab</code> 把選定的檔案整個從實驗拿過來。實驗期間主線若改了同一個檔案，主線的修改會被蓋掉，guardian 只會提醒、不會擋。</p></div>
+    <div class="q"><h3>「人工確認」的驗證項目不擋</h3><p><b>現況：</b>上板驗證這類機器跑不了的項目，只會以「待人工確認」出現在報告與任務日誌，不影響 check 與 finish。展示關卡是你實際把關的時間點。</p></div>
+    <div class="q"><h3>背景快照要你手動啟動</h3><p><b>現況：</b>安裝不啟動任何常駐程序，電腦重開後也要再執行一次 <code>guardian daemon start</code>。沒啟動時 start 與 status 會提醒，自動清理也不會發生。</p></div>
+    <div class="q"><h3>保留為弱模型設計的兩個行為</h3><p><b>現況：</b>同一條規則連續失敗 3 次，訊息改為「停手，向使用者回報」；不能把整個專案宣告成範圍。這次沒有放寬。</p></div>
+  </div>
+</section>
+
+</div></main>
+
+<footer><div class="wrap">
+  對應程式碼狀態：31 項整合測試通過。尚未實機驗證：真的 SVN 工作目錄、各 IDE 是否如預期讀到 AGENTS.md、公司 LLM API、VS Code 開著 worktree 時的移除、需要互動式終端機的路徑（選 IDE 的提問、bypass、trust）。細節見 PROJECT.md。
+</div></footer>
+
+</body>
+</html>

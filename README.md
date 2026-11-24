@@ -1,0 +1,115 @@
+# AI Guardian 團隊版
+
+讓同仁放心把任務交給 AI 的本機工具：做錯時擋得住，擋不住時救得回來。支援 git 專案與 SVN 專案，不綁定特定 IDE 或模型。
+方向、架構地圖與決策紀錄見 [PROJECT.md](PROJECT.md)；完整流程的圖解見 [docs/lifecycle.html](docs/lifecycle.html)。
+
+> 狀態：Prototype。純 CLI，功能都已實作並有整合測試；尚未在 SVN 專案與公司環境實機驗證。
+
+## 安裝
+
+需要 Node.js 18 以上與 git，沒有其他相依。
+
+```
+git clone https://github.com/Yu-Dai/AI-Guardian.git
+cd AI-Guardian
+npm link          # 註冊 guardian 指令；不想 link 就用 node <路徑>/bin/guardian.js
+```
+
+在要管理的專案資料夾執行（任何子目錄皆可）：
+
+```
+guardian install                      # 互動式詢問要支援哪些 IDE
+guardian install --ides=kilo,claude   # 不互動，直接指定
+guardian install --mode=script        # 腳本與分析模式：check 只跑前三關，commit 不擋
+```
+
+install 會做的事：
+
+1. 判斷環境：既有 git 直接用；SVN 工作目錄就在最上層疊一層本機 git 並產生 `.gitignore`；都不是就建新的。
+2. 在 AGENTS.md 寫入一段有標記的 guardian 流程說明（檔案其他內容不動），並為所選 IDE 寫入指向檔。
+3. 寫入 `.guardian/config.json` 與 pre-commit hook。
+4. 記錄保護內容的 hash，留第一份快照。
+
+可重複執行，只補缺少的部分，也可以用來加選 IDE。不改任何 IDE 的權限設定，不啟動背景程序。
+
+支援的 IDE：`kilo`、`claude`、`codex`、`cursor`、`windsurf`、`roo`、`antigravity`、`eli`。原生讀取 AGENTS.md 的（Kilo Code、Codex）不寫額外檔案；Claude Code 是在 `CLAUDE.md` 加一行 `@AGENTS.md`。
+
+## 一般任務
+
+```
+guardian start "<任務描述>"     建立任務分支、宣告檔（.guardian/current-task.md）與 baseline
+（AI 填宣告、動工）
+guardian check                  本機 CI 六關，全過才發戳記；沒過照訊息修正後重跑
+git add -A && git commit        pre-commit 只比對戳記
+guardian finish                 先擋下，請 AI 向你展示結果
+guardian finish --approved      你同意後：併回、寫任務日誌（.guardian/logs/）
+（由人）git push 或 svn commit
+```
+
+check 的六關：宣告是否填完 → 範圍比對 → 靜態檢查 → 編譯 → smoke test → AI review。
+編譯、smoke、AI review 在 `.guardian/config.json` 設定，沒設定就略過。
+靜態檢查內建四條規則：TODO 類標記、舊版備份檔名、衝突標記、機密檔（`.env`、金鑰、憑證）。機密檔請加進 `.gitignore`；確定不是機密的路徑由人列在設定檔的 `secretFiles.allow`。
+
+## 實驗任務
+
+想先試做、看到結果再決定要不要正式做：
+
+```
+guardian start --lab "<描述>"                       開實驗分支：不用宣告、不跑關卡、可自由 commit，不會被合併
+guardian finish --discard                           丟掉，工作區回到實驗開始時的狀態
+guardian start "<任務描述>" --from-lab              整個轉成一般任務
+guardian start "<任務描述>" --from-lab lab/ tools/x.sh   只帶指定的檔案
+guardian start "<任務描述>" --from-lab=<實驗名稱>    從別的工作目錄的實驗帶過來
+```
+
+轉正後照一般任務走完整關卡。留下來重複使用的實驗工具建議放在 `lab/`（設定檔的 `lab.dir`）。
+
+## 平行作業
+
+一個目錄同時只能有一個任務。要同時進行第二件事時，由人建立 worktree 並用新的編輯器視窗開啟：
+
+```
+guardian worktree add fix-irq            # 建在 ~/.ai-guardian/worktrees/，已上鎖
+code "<上一行印出的位置>"                 # 在新視窗裡請 AI 照一般流程 start → finish
+guardian worktree list                   # 各工作目錄、任務與閒置天數
+```
+
+在 worktree 裡 finish（或丟掉實驗）會自動移除該 worktree。主目錄若有會被合併蓋掉的未提交修改，finish 會停手交給人。
+
+## 快照與復原
+
+快照存在專案自己的 `.git` 裡（`refs/guardian/`），不在任何分支上，也不會被 push。
+
+```
+guardian daemon start       # 背景定時快照、巡檢與清理；電腦重開後要再啟動一次
+guardian restore            # 列出可還原的時間點
+guardian restore baseline   # 回到任務開始時
+guardian restore <名稱>     # 回到某一份快照
+guardian restore protected  # 還原被改動的 guardian 規則區塊、設定檔與 skill
+```
+
+自動清理：空的 worktree（任務已結束，或閒置超過 7 天）與超過 30 天的快照會被清掉。還有任務或未提交修改的東西只會提醒，不會自動刪。
+
+## 其他指令
+
+| 指令 | 用途 |
+| --- | --- |
+| `guardian scope <modify\|add\|delete> <路徑...> --reason="..."` | 範圍鎖定後擴大範圍（必須附理由） |
+| `guardian status [--json]` | 專案現況、警告與閒置提醒 |
+| `guardian snapshot` | 立刻建立一份快照 |
+| `guardian worktree remove <名稱> [--force]` | 補救用：手動移除 worktree |
+| `guardian sync` | SVN 專案：`svn update` 後記成一筆同步 commit |
+| `guardian bypass --reason="..."` | 只能由人在終端機執行：繞過關卡，寫入稽核紀錄 |
+| `guardian trust` | 只能由人在終端機執行：手改設定、規則或 skill 後，確認並提交 |
+
+## 自訂
+
+- 設定：手改 `.guardian/config.json`，再執行 `guardian trust`。
+- 失敗訊息：複製 `templates/messages.md` 中要改的段落到專案的 `.guardian/messages.md`。
+- 靜態規則：在專案的 `.guardian/checks/` 放 `*.js`，介面見 `src/gates/static.js` 開頭的說明。
+
+## 測試
+
+```
+npm test
+```

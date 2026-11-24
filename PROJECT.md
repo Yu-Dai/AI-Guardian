@@ -1,0 +1,201 @@
+# AI Guardian 團隊版（ai-guardian-team）
+
+> 這份檔案是 AI 與人類的「北極星」— 只放穩定內容：目標、非目標、架構地圖、怎麼 build 和驗證、重大決策。
+> 任何重大決策或轉向發生時，**立刻更新**。過時的 PROJECT.md 比沒有還糟。
+> 新 AI 接手時先讀本檔，再讀 `.guardian/logs/` 最近幾筆任務日誌。
+>
+> 最初的規格是上層目錄的 `AI Guardian 團隊版：各階段細節.md`（2026-11-19）。之後方向調整過數次，見「歷史轉向」；兩者衝突時以本檔為準。
+> 使用者視角的完整流程說明在 `docs/lifecycle.html`。
+
+---
+
+## 專案階段
+
+- [x] **Prototype** — 探索中，隨時可能換方向
+- [ ] **Alpha** — 內部試用
+- [ ] **Beta** — 有限外部用戶
+- [ ] **Production** — 正式對外，需考慮 backward compatibility
+- [ ] **Maintenance** — 只修 bug，不加功能
+
+**是否有 end user？**：無（目標用戶是公司內部同仁，尚未開始試用）
+
+**是否有 production 部署？**：無
+
+**是否有其他系統依賴此專案的介面？**：無。舊版 `ai-guardian`（個人版）是獨立專案，新版不相容、不共用狀態檔。
+
+> 三項皆「無」= 改就是改，不留兼容。
+
+---
+
+## 核心目標（Core Goal）
+
+讓團隊同仁放心把任務交給 AI：**做錯時擋得住，擋不住時救得回來**，而且同時適用 git 專案與 SVN 專案（driver / kernel 類）。
+
+對應同仁回報的四個問題：亂改 skill、亂刪檔案、誤砍 worktree、補丁與殭屍碼。
+
+**指導原則**：不為特定模型或工具量身訂製，也不限制 AI 的能力。guardian 只做兩件事：**驗結果**（關卡）與**留後路**（快照）。同仁用 Kilo Code、Claude Code 或其他工具，體驗應該一致。
+
+---
+
+## 當下方向（Current Direction）
+
+- **技術棧**：Node.js（>= 18）CommonJS，**零 runtime 相依**（公司環境沒有 git server，npm 也不一定通）；測試用內建 `node:test`。版控操作一律呼叫本機 `git`。純 CLI，沒有任何網頁介面或網路服務。
+- **主要架構**：本機 git 當工作層（SVN 專案則在工作目錄上疊一層本機 git）。
+  - **約定**（軟性）：專案根目錄 AGENTS.md 裡的一段流程說明，各 IDE 透過它讀到。
+  - **關卡層**：`start → check → commit → finish`，沒過就以四段式訊息擋下。
+  - **復原層**：快照存在專案自己的 `.git` 裡，背景程序定時留存。
+
+### 流程
+
+```
+install（選 IDE）→ start → AI 動工 → check（沒過回去改）→ commit（只驗戳記）
+                → finish（使用者同意後併回、寫日誌）→ 同仁送出（git push / svn commit）
+
+實驗：start --lab → 自由實驗與展示 → 丟掉（finish --discard）或轉正（start --from-lab）
+```
+
+### 架構地圖
+
+| 路徑 | 職責 |
+| --- | --- |
+| `bin/guardian.js` | CLI 入口 |
+| `src/cli.js` | 指令分派、統一的「擋下」輸出 |
+| `src/commands/` | 一個指令一個檔：install / start / scope / check / hook / finish / worktree / recover（snapshot、restore、daemon）/ status（含 sync）/ human（bypass、trust） |
+| `src/gates/` | check 的六關，一關一檔：declaration / scope / static / build / smoke / review |
+| `src/rules/` | 靜態檢查規則，**一條規則一個檔**（專案自訂規則放 `.guardian/checks/`） |
+| `src/lib/git.js` | git 包裝與 plumbing（用暫存 index 凍結工作區，不動使用者的 index） |
+| `src/lib/snapshot.js` | 快照：建立、列出、還原、過期清理 |
+| `src/lib/agents.js`、`ide.js` | AGENTS.md 的 guardian 區塊；各 IDE 的指向檔對照 |
+| `src/lib/lab.js` | 實驗任務：離開實驗、找轉正來源、帶檔案過來 |
+| `src/lib/worktree.js`、`daemon.js` | 平行作業的 worktree；背景程序的啟停 |
+| `src/lib/` 其餘 | 設定、任務狀態、宣告解析、戳記、稽核、保護內容的 hash、訊息範本、報告 |
+| `templates/messages.md` | 所有失敗訊息（四段：哪裡沒過／為什麼／下一步／禁止的捷徑），調整引導不用改程式 |
+| `templates/agents-block.md` | 寫進 AGENTS.md 的流程說明 |
+| `templates/` 其餘 | 任務宣告範本、driver 用 .gitignore、AI review prompt |
+| `test/` | 以暫存 git repo 跑完整流程的整合測試 |
+| `docs/lifecycle.html` | 給人看的流程說明頁 |
+
+### 狀態放在哪裡
+
+| 位置 | 內容 | 是否進版控 |
+| --- | --- | --- |
+| `AGENTS.md` | 規則本體；guardian 只維護其中一段有標記的區塊 | 是 |
+| `.guardian/config.json` | 專案設定（模式、IDE、build / smoke / review、收尾方式、保護路徑、保留天數） | 是 |
+| `.guardian/logs/<任務>.md` | 任務日誌，一任務一檔 | 是 |
+| `.guardian/current-task.md`、`.guardian/report.md` | 進行中的宣告與 check 報告（人和 AI 讀同一份） | 否（寫在 `.git/info/exclude`） |
+| `.git/guardian/` | 任務狀態、戳記、稽核紀錄、保護內容的 hash、編譯與 smoke 輸出 | 否（不會出現在任何 diff） |
+| `.git` 的 `refs/guardian/` | baseline 與所有快照（含各 worktree 的） | 否（不在分支上、不會被 push） |
+| `~/.ai-guardian/worktrees/<專案>/<名稱>/` | 平行作業的 worktree（上鎖）。**專案外唯一的東西，而且不是備份** | 專案目錄外 |
+
+### 怎麼 build 和驗證
+
+- 不需要 build，也沒有相依要安裝。
+- 跑測試：`npm test`（等同 `node --test test/flow.test.js`），約三分鐘。測試會在系統暫存目錄建立真的 git repo 走完整流程。
+- 手動試用：在任一資料夾執行 `node <本專案>/bin/guardian.js install`，或 `npm link` 後直接用 `guardian`。
+
+### 實作狀態
+
+以下都已實作並有整合測試：install（環境判斷、選 IDE）、start、scope、check 六關、pre-commit 戳記、finish（含展示關卡）、實驗任務、worktree 平行作業、快照與還原、背景快照與自動清理、status。
+
+尚未做的只有**實機驗證**：真的 SVN 工作目錄、kernel 大目錄的快照成本、公司 LLM API、各 IDE 是否如預期讀到 AGENTS.md、VS Code 開著 worktree 時的移除、需要互動式終端機的路徑（選 IDE 的提問、bypass、trust）。
+
+---
+
+## 重大決策（Decisions）
+
+| 編號 | 決策 | 理由 |
+| --- | --- | --- |
+| D1 | 宣告四欄：範圍（修改／新增／刪除）、入口、驗證方式、不做什麼；另有 finish 前才填的「完成摘要」 | 舊版 Q1–Q7 共 197 行太長 |
+| D2 | 單一任務直接在原目錄開分支；worktree 只給平行作業用 | 兩種路徑都要維護，但多數任務不需要 worktree |
+| D3 | 戳記 = 「整個工作區」的 git tree hash；pre-commit 只比對「準備 commit 的 tree」是否等於戳記 | check 後動任何一行就失效。副作用：必須 `git add -A` 整包 commit |
+| D4 | 範圍在第一次 check 通過宣告關時鎖定；之後只能用 `guardian scope ... --reason` 擴大，AI 可自行擴大但會留紀錄 | 不留出口，AI 會卡死或開始繞路 |
+| D5 | 「只能由人」的動作（`bypass`、`trust`、強制移除 worktree）以「必須是互動式終端機並輸入螢幕上的確認碼」判定 | AI 透過 IDE 下的指令沒有 TTY；不提供環境變數後門。這是盡力而為，見待決事項 3 |
+| D6 | finish 逐筆檢查任務分支上的非 merge commit 是否有戳記，且 HEAD 要有戳記 | 抓 `--no-verify`。併入上游後靠「重跑 check」補戳記 |
+| D7 | AI review 走 OpenAI 相容的 chat completions 介面，預設關閉；預設只有 `patch` 與 `duplicate` 會擋 | 公司 LLM 介面與阻擋權未定案 |
+| D8 | 送出（push、svn commit）一律由人；「開 PR」模式只保留分支並印出指令 | 規格第 6 節 |
+| D9 | 沒有進行中的任務時 pre-commit 一律擋下（開發模式）；人要直接 commit 用 `guardian bypass` | 否則「AI 沒跑 start 就改 code」在 commit 時擋不到 |
+| D10 | 指令名稱 `guardian`，套件名 `ai-guardian-team` | 與舊版 `ai-guardian` 區隔 |
+| D11 | worktree 由人用 `guardian worktree add` 建立：放在 `~/.ai-guardian/worktrees/`、上鎖、以游離 HEAD 取出；任務分支仍由 start 建立 | 目標分支通常已在主目錄取出。放專案外並上鎖才不會被誤刪 |
+| D12 | 從 worktree finish 時，目標分支若取出在別的目錄就到那裡合併；那裡有會被蓋掉的未提交修改時停手交給人 | 那是別人進行中的工作 |
+| D13 | 併入上游後 baseline 跟著重算（`git merge-tree --write-tree`，需要 git 2.38+；不支援時把上游動到的路徑列為豁免） | 否則上游改的檔案會被算成任務超出範圍 |
+| D14 | **不寫入任何 IDE 的指令拒絕清單或權限設定** | 那是在限制 AI 能力，而且只對單一 IDE 有效 |
+| D15 | **快照只存在專案自己的 `.git`**（`refs/guardian/`），不備份到專案外 | 少一個同仁要理解與管理的東西。代價：整個專案資料夾被刪時無法復原 |
+| D16 | **AGENTS.md 是規則的唯一本體**；guardian 只維護其中一段有標記的區塊，放流程約定加 5 句「做事原則」（不清楚先問、只做要求的事、先找現成的、修根因、專案外的操作先問）。舊版其餘準則不帶入：已由關卡強制的不重複，屬於程式風格或個人工作法的留給各團隊寫在區塊外 | 各 IDE 都讀得到；團隊自己的規則不被工具覆蓋；留下的 5 句是工具檢查不出來、且沒有團隊會反對的 |
+| D17 | install 時選 IDE（`kilo`、`claude`、`codex`、`cursor`、`windsurf`、`roo`、`antigravity`、`eli`）：原生讀 AGENTS.md 的不寫額外檔案，其餘寫一個指向檔；所選 IDE 的 skill 目錄自動列為保護路徑 | 工具中立；對照沿用舊版 |
+| D18 | AGENTS.md 的保護是「區塊層級」：只檢查 guardian 那一段，檔案其餘部分 AI 可自由編輯 | 不能因為 guardian 佔了一段，就讓整份團隊規則變成 AI 碰不得 |
+| D19 | **展示關卡**：要併回主線時，finish 先擋下，AI 向使用者展示結果並取得同意後帶 `--approved` 重跑。`finish.requireApproval` 可關 | 關卡只能確認沒違規，不能確認做出來的是使用者要的 |
+| D20 | **實驗任務**取代舊版的 `lab/` 目錄：`start --lab` 開不合併的實驗分支，無宣告、無關卡、commit 不擋。結束時丟掉，或用 `start --from-lab [路徑]` 把全部或部分檔案帶進一般任務 | 任務分支本身就是隔離環境；固定目錄結構套不進既有專案，也容易堆殭屍碼。進主線只有「一般任務走完整關卡」一條路 |
+| D21 | 轉正是「整檔取用」，不是合併；實驗基於不同版本時會提醒檢查。`lab.dir`（預設 `lab/`）只是「留下來的實驗工具建議放這裡」的約定，程式不強制 。結構靠約定維持：要留下來的修改實驗時就寫在正式位置，轉正後先整理再 check | 簡單可預期；實驗通常很短 |
+| D22 | 清理：空的 worktree（任務已結束或閒置逾 7 天）與過期快照（逾 30 天且不屬於進行中任務）由背景巡檢自動清；還有工作內容的只提醒，由人決定 | guardian 絕不自動刪除還有工作內容的東西 |
+| D23 | 背景快照是獨立的常駐程序（`guardian daemon start / stop / status`），不開 port；install 不自動啟動，`start` 與 `status` 會提醒 | 安裝不該留下使用者不知道的背景程序 |
+| D24 | 設定用手改 `.guardian/config.json`，改完由人執行 `guardian trust`（更新 hash 並替人提交）；有進行中的任務時不給 trust | 設定檔是保護路徑且進版控 |
+| D25 | 靜態檢查擋下新增的機密檔（`.env`、`*.key`、`*.pem`、`credentials.json` 等；`.env.example` 這類範例除外）。確定不是機密的路徑由人列在設定檔的 `secretFiles.allow` | commit 是整包提交，沒被 `.gitignore` 排除的機密檔會一起進版控；放行權在受保護的設定檔，AI 不能自己解除 |
+
+---
+
+## 非目標（Non-Goals）
+
+- [x] 不做即時阻擋編輯（動工階段不擋，靠宣告比對與快照）
+- [x] 不限制 AI 能下的指令：不寫任何工具層的拒絕清單或權限設定
+- [x] 不讓 AI 負責送出與解衝突：push、svn commit、合併衝突交給人（以 AGENTS.md 約定，衝突時 guardian 會取消合併）
+- [x] 不做 JS/TS 專屬的 AST 檢查；語意類問題交給 AI review，字面可辨識的留在靜態檢查
+- [x] 不依賴 git server、npm registry 或任何對外網路
+- [x] 不做 Web UI 或任何需要開 port 的介面
+- [x] 不做公用 skill 的安裝與選擇（skill 目錄仍受保護，但 guardian 不負責安裝）
+- [x] 不備份到專案外
+- [x] 不規定專案的目錄結構（沒有 `src/production`、`lab`、`archive`）
+- [x] 不向下相容舊版 `ai-guardian` 的狀態檔與設定檔
+
+---
+
+## 歷史轉向（Pivots）
+
+### 2026-11-19：個人版 ai-guardian → 團隊版
+
+- **原本方向**：個人用、JS/TS 專案為主的 AST commit gate，流程是 `start → review → commit（hook 跑 AST 掃描）→ finish`。
+- **轉向到**：團隊用、以 driver / kernel（C）與 SVN 專案為主，流程是 `start → check（本機 CI）→ commit（只驗戳記）→ finish`，加上快照的復原層。
+- **為什麼**：同仁回報四類問題，個人版的 AST 檢查只認 JS/TS，而且沒有「救得回來」這一層。
+- **放棄什麼（這些方向不該再被提議）**：pre-commit 內跑檢查；Q1–Q7 七題宣告、對峙法庭（debate）、hotfix 模式；用 `reviewPassed` 布林值當通行證；`init` 與 `adopt` 二選一。
+- **舊實作是否已完全刪除？**：新專案從零寫起，只沿用「用暫存 index 凍結工作區當 baseline」的做法；舊專案原封不動留在 `ai-guardian/` 當參考。
+
+### 2026-11-24：取消 Web UI 與公用 skill 安裝，回到純 CLI
+
+- **原本方向**：照規格做 Web UI（選模式與 skill、調設定、任務清單、一鍵還原），並由 guardian 安裝公用 skill。Web UI 曾在 2026-11-21 實作完成。
+- **轉向到**：純 CLI。背景快照保留為不開 port 的常駐程序。
+- **為什麼**：範圍不要包山包海。skill 安裝取消後，UI 剩下的功能都是終端機一行能做的事；而 UI 帶來本機 port 的資安疑慮與一套複雜的通行碼設計。
+- **放棄什麼**：本機 HTTP 服務與網頁介面、自動開瀏覽器、安裝時自動啟動常駐程序、skill 的來源與安裝流程。
+- **舊實作是否已完全刪除？**：是。
+- **代價**：「沒有任務卻有變更」這類被動警告要有人跑 `guardian status` 才看得到（commit 時仍會被擋）。
+
+### 2026-11-24：不為特定模型量身訂製；復原層收回專案內；規則改走 AGENTS.md
+
+- **原本方向**：以 Kilo + qwen 35b 為假想對象，安裝時寫入指令拒絕清單、只支援 Kilo 的規則檔；快照另外同步到專案外的保險庫。
+- **轉向到**：工具中立。不限制 AI 能下的指令；規則以 AGENTS.md 為本體，install 時選 IDE；快照只存在專案自己的 `.git`。
+- **為什麼**：qwen3.6 35b 實測沒有原先設想的弱。為它量身訂製會讓用 Claude Code 的同仁難用，也等於在限制 AI 能力。
+- **放棄什麼**：任何工具層的指令拒絕清單或權限設定、專案外的備份位置（保險庫）、只綁單一 IDE 的規則檔。
+- **舊實作是否已完全刪除？**：是。
+- **代價**：整個專案資料夾被刪除時無法復原；危險指令不再有工具層的攔阻，只剩 AGENTS.md 的約定與事後的關卡、快照。
+
+### 2026-11-24：用「實驗任務」取代舊版的 lab 目錄，並加上展示關卡
+
+- **原本方向**：團隊版一開始放棄了舊版的 `src/production / lab / archive` 結構，沒有對應的東西；finish 檢查通過就直接併回主線。
+- **轉向到**：`start --lab` 的實驗任務（一次性實驗）＋ `--from-lab` 轉正（把值得留下的帶進主線）＋ finish 的展示關卡（合併前使用者要看過）。
+- **為什麼**：lab 的價值是「合併前先實驗與展示，讓使用者感受結果、對齊認知」。隔離已由任務分支提供，缺的是不必走關卡的實驗方式，以及合併前的停頓點。
+- **放棄什麼**：由工具規定的目錄結構；「正式程式不可依賴 lab」的檢查（要看懂各語言的 include / import，容易誤判，等真的有人踩到再加）。
+- **舊實作是否已完全刪除？**：不適用（團隊版從未實作目錄結構）。
+
+---
+
+## 待決事項（Open Questions）
+
+- [ ] 1. AI review 的阻擋權：哪些類別直接擋、哪些只警告？（暫定見 D7，可在設定檔調整）
+- [ ] 2. 本機 main 被人直接改過而與遠端分歧時怎麼辦？（暫定直接擋下交給人）
+- [ ] 3. 「只能由人」的界線是盡力而為：AI 與人是同一個作業系統使用者，理論上能直接改 `.git/guardian/` 裡的狀態檔。目前擋的是照規則走但會犯錯的 AI，不是蓄意繞過。
+- [ ] 4. 背景快照的頻率（暫定 300 秒）與 kernel 這類大目錄的成本，待實測。
+- [ ] 5. 背景快照不會開機自動啟動，電腦重開後要再執行一次 `guardian daemon start`。是否要註冊成開機自動執行。
+- [ ] 6. 各 IDE 是否原生讀取 AGENTS.md，目前沿用舊版的對照，沒有逐一在實機確認（Kilo Code 依使用者經驗為原生讀取）。
+- [ ] 7. SVN 專案的 `.gitignore` 產生、`guardian sync`、`svn add / svn delete` 清單尚未在真的 SVN 工作目錄上測過（開發機沒有 svn）。
+- [ ] 8. finish 移除 worktree 時，若該資料夾還開在 VS Code 裡，Windows 可能刪不掉。目前由背景巡檢接手重試；實際發生頻率待實機確認。
+- [ ] 9. kernel 這類大目錄放到 `~/.ai-guardian/worktrees/` 可能遇到磁碟空間與 Windows 路徑長度限制，是否需要讓位置可設定。
+- [ ] 10. 以下是原本為弱模型設計的行為，目前保留，是否放寬待觀察：同一條規則連續失敗 3 次改為「停手回報」、不能把整個專案宣告成範圍。
+- [ ] 11. 清理的天數（空 worktree 7 天、快照 30 天）是暫定值。

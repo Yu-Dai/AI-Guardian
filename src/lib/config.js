@@ -1,0 +1,89 @@
+'use strict';
+
+const fs = require('fs');
+const { readJson, writeJson } = require('./util');
+const { Blocked } = require('./messages');
+
+const MODE_DEV = 'dev';
+const MODE_SCRIPT = 'script';
+const MODES = [MODE_DEV, MODE_SCRIPT];
+
+const DEFAULTS = {
+  version: 1,
+  // dev：完整六關；script（腳本與分析）：只留快照、刪除保護、範圍比對，check 只跑前三關
+  mode: MODE_DEV,
+  vcs: 'git',
+  // 本機落後上游時：ask（擋下請使用者決定）、latest、current
+  upstreamStrategy: 'ask',
+  // 收尾方式：merge（併回目標分支）、pr（保留分支，請人 push 開 PR）、keep（保留分支交給人）
+  // requireApproval：併回主線前，AI 必須先向使用者展示結果並取得同意
+  finish: { mode: 'merge', requireApproval: true },
+  // install 時選的 IDE；它們的 skill 目錄會自動加入保護路徑
+  ides: [],
+  protectedPaths: [
+    '.guardian/config.json',
+    '.guardian/messages.md',
+    '.guardian/checks/',
+  ],
+  build: { command: '', timeoutSec: 600 },
+  // 每項：{ name, command, level: 'host' | 'manual', timeoutSec }
+  // level=manual 是上板驗證這類只能由人確認的項目：不執行、不擋，但會列在報告與日誌裡
+  smoke: [],
+  review: {
+    enabled: false,
+    // OpenAI 相容的 chat completions 完整網址
+    endpoint: '',
+    model: '',
+    apiKeyEnv: 'GUARDIAN_LLM_API_KEY',
+    timeoutSec: 120,
+    maxDiffChars: 60000,
+    // 這些類別會擋，其餘只警告
+    blockCategories: ['patch', 'duplicate'],
+  },
+  // keepDays：超過這個天數、且不屬於進行中任務的快照會被清掉
+  snapshot: { intervalSec: 300, keepDays: 30 },
+  // 沒有任務也沒有未提交修改的 worktree，閒置超過 idleDays 天自動移除
+  worktree: { idleDays: 7 },
+  // 從實驗留下來重複使用的工具建議放這裡；進了主線就是一般檔案，沒有豁免
+  lab: { dir: 'lab/' },
+  // 靜態檢查會擋下新增的 .env、金鑰、憑證檔；確定不是機密的路徑由人列在 allow（樣式同宣告的範圍）
+  secretFiles: { allow: [] },
+  maxConsecutiveFailures: 3,
+};
+
+function isPlainObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+/** 只補缺少的鍵，使用者改過的值一律保留。 */
+function fillMissing(target, defaults) {
+  const result = { ...target };
+  for (const [key, value] of Object.entries(defaults)) {
+    if (result[key] === undefined) {
+      result[key] = JSON.parse(JSON.stringify(value));
+    } else if (isPlainObject(value) && isPlainObject(result[key])) {
+      result[key] = fillMissing(result[key], value);
+    }
+  }
+  return result;
+}
+
+function loadConfig(repo, { optional = false } = {}) {
+  const raw = readJson(repo.configPath);
+  if (!raw) {
+    if (optional) return null;
+    throw new Blocked('not-installed');
+  }
+  return fillMissing(raw, DEFAULTS);
+}
+
+/** @returns {boolean} 是否有寫入（新建或補了缺少的鍵） */
+function ensureConfig(repo, overrides = {}) {
+  const existing = fs.existsSync(repo.configPath) ? readJson(repo.configPath) : null;
+  const next = fillMissing(existing || overrides, DEFAULTS);
+  if (existing && JSON.stringify(existing) === JSON.stringify(next)) return false;
+  writeJson(repo.configPath, next);
+  return true;
+}
+
+module.exports = { DEFAULTS, MODES, MODE_DEV, MODE_SCRIPT, loadConfig, ensureConfig };
