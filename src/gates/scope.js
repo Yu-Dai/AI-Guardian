@@ -44,13 +44,15 @@ function run(ctx) {
   }
 
   // 新增與修改互相通融：宣告「要修改」的檔案如果在 baseline 不存在，實際上就是新增
-  const editable = [...scope.modify, ...scope.add];
+  // 專案脈絡文件由 AI 隨任務維護，更新它不需要宣告（刪除仍要）
+  const editable = [...scope.modify, ...scope.add, ...(config.projectDoc ? [config.projectDoc] : [])];
   const outOfRange = [...added, ...modified].filter(f => !matchesAny(f, editable));
   if (outOfRange.length) {
     return fail('scope-out-of-range', 'scope-out-of-range', { detail: list([...new Set(outOfRange)]) });
   }
 
   const notes = [];
+  if (config.projectDoc && touched.includes(config.projectDoc)) notes.push(`已更新 ${config.projectDoc}`);
   const untouched = [...scope.modify, ...scope.add, ...scope.delete].filter(p => !touched.some(f => matchesAny(f, [p])));
   if (untouched.length) notes.push(`宣告了但沒有變更：${untouched.join('、')}`);
   return pass(notes);

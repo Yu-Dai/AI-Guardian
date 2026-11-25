@@ -130,6 +130,7 @@ install（選 IDE）→ start → AI 動工 → check（沒過回去改）→ co
 | D23 | 背景快照是獨立的常駐程序（`guardian daemon start / stop / status`），不開 port；install 不自動啟動，`start` 與 `status` 會提醒 | 安裝不該留下使用者不知道的背景程序 |
 | D24 | 設定用手改 `.guardian/config.json`，改完由人執行 `guardian trust`（更新 hash 並替人提交）；有進行中的任務時不給 trust | 設定檔是保護路徑且進版控 |
 | D25 | 靜態檢查擋下新增的機密檔（`.env`、`*.key`、`*.pem`、`credentials.json` 等；`.env.example` 這類範例除外）。確定不是機密的路徑由人列在設定檔的 `secretFiles.allow` | commit 是整包提交，沒被 `.gitignore` 排除的機密檔會一起進版控；放行權在受保護的設定檔，AI 不能自己解除 |
+| D26 | 專案脈絡文件（`projectDoc`，預設 `PROJECT.md`）：install 沒有就從模板建立、已有不動；AGENTS.md 要求 AI 開工前讀、方向改變時更新；更新它不需要宣告範圍、不列入保護；finish 的完成摘要必須表態「是否需要更新」，寫進任務日誌並在展示關卡呈現。不硬性檢查有沒有更新 | 跨 session 與交接的脈絡入口，關卡只看得到單次 diff。工具無法判斷該不該更新，硬性要求會讓文件變成流水帳並在平行 worktree 之間衝突 |
 
 ---
 

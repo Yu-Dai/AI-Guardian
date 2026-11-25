@@ -20,6 +20,7 @@ const { audit } = require('../lib/state');
 const agents = require('../lib/agents');
 const { IDES, IDE_KEYS, parseSelection, ensurePointer } = require('../lib/ide');
 const { readJson, writeJson, writeText, toPosix } = require('../lib/util');
+const { ensureProjectDoc, projectDocState, STATE_UNFILLED } = require('../lib/projectdoc');
 
 const TEMPLATES_DIR = path.join(__dirname, '..', '..', 'templates');
 const BIN_PATH = path.join(__dirname, '..', '..', 'bin', 'guardian.js');
@@ -265,6 +266,11 @@ async function runInstall(cwd, { flags }) {
   const blockChanged = ensureAgentsBlock(repo, report, toCommit);
   ensurePointers(repo, ides, (previousConfig && previousConfig.ides) || [], report, toCommit);
   ensureHook(repo, report);
+  const projectDoc = loadConfig(repo).projectDoc;
+  if (projectDoc && ensureProjectDoc(repo.root, projectDoc)) {
+    toCommit.push(projectDoc);
+    report.push(`建立專案脈絡文件 ${projectDoc}（空白模板，待填寫）`);
+  }
   if (hadHead) commitFiles(repo, toCommit, report);
   else initialCommit(repo, env, report);
 
@@ -283,6 +289,9 @@ async function runInstall(cwd, { flags }) {
   for (const line of report) console.log(`  - ${line}`);
   if (env.kind === ENV_SVN) console.log('  提醒：.git 與 .guardian/current-task.md 不要加進 SVN。');
   if (!config.ides.length) console.log(`  要加選 IDE：guardian install --ides=<${IDE_KEYS.join('|')}>（可用逗號複選）`);
+  if (projectDoc && projectDocState(repo.root, projectDoc) === STATE_UNFILLED) {
+    console.log(`  ${projectDoc} 還是空白模板：請 AI 讀過專案後和你對談，把它填起來。這是換 session 或交接時掌握專案脈絡的入口。`);
+  }
   console.log('  背景快照：guardian daemon start（電腦重開後要再執行一次）');
   console.log('  下一步：請 AI 以 guardian start "<任務描述>" 開始任務。');
   return 0;

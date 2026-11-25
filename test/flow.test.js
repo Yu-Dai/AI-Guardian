@@ -188,6 +188,40 @@ test('靜態檢查只看新增的行，同一條規則連續失敗 3 次改為�
   assert.match(zombie.all, /zombie-filename/);
 });
 
+test('專案脈絡文件：install 建立模板且不覆蓋既有的；更新它不需要宣告；finish 要求表態並寫進日誌', () => {
+  const dir = installedRepo();
+  assert.match(read(dir, 'PROJECT.md'), /guardian:project-template/);
+  assert.equal(git(dir, 'status', '--porcelain').out, '', '模板應該已經由 install 提交');
+  assert.match(guardian(dir, 'status').out, /PROJECT\.md 還是空白模板/);
+
+  guardian(dir, 'start', 'change direction');
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+  write(dir, 'PROJECT.md', '# demo\n\n## 當下方向\n\na() 改為回傳 2。\n');
+  const check = guardian(dir, 'check');
+  assert.equal(check.code, 0, check.all);
+  assert.doesNotMatch(guardian(dir, 'status').out, /空白模板/);
+  commitAll(dir);
+
+  let text = read(dir, '.guardian/current-task.md');
+  for (const [heading, body] of [['做了什麼', '改了 a()'], ['為什麼', '需求'], ['遺留問題', '無']]) {
+    text = text.replace(`### ${heading}\n`, `### ${heading}\n\n${body}\n`);
+  }
+  write(dir, '.guardian/current-task.md', text);
+  const blocked = guardian(dir, 'finish');
+  assert.equal(blocked.code, 1);
+  assert.match(blocked.all, /專案文件是否需要更新/);
+
+  write(dir, '.guardian/current-task.md', text.replace('### 專案文件是否需要更新\n', '### 專案文件是否需要更新\n\n已更新「當下方向」\n'));
+  const done = guardian(dir, 'finish');
+  assert.equal(done.code, 0, done.all);
+  const log = fs.readdirSync(path.join(dir, '.guardian', 'logs'))[0];
+  assert.match(read(dir, `.guardian/logs/${log}`), /PROJECT\.md 是否需要更新\s+已更新「當下方向」/);
+
+  const existing = installedRepo({ 'src/a.c': 'int a(void) { return 1; }\n', 'PROJECT.md': '# 我們自己的\n' });
+  assert.equal(read(existing, 'PROJECT.md'), '# 我們自己的\n');
+});
+
 test('機密檔：新增 .env 或金鑰會被擋，加進 .gitignore 或由人列入 allow 後放行', () => {
   const dir = installedRepo();
   guardian(dir, 'start', 'secret');

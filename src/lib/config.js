@@ -46,6 +46,8 @@ const DEFAULTS = {
   worktree: { idleDays: 7 },
   // 從實驗留下來重複使用的工具建議放這裡；進了主線就是一般檔案，沒有豁免
   lab: { dir: 'lab/' },
+  // 專案脈絡文件：install 沒有就建立；AI 更新它不需要宣告範圍；finish 要求 AI 表態是否需要更新。設成空字串停用
+  projectDoc: 'PROJECT.md',
   // 靜態檢查會擋下新增的 .env、金鑰、憑證檔；確定不是機密的路徑由人列在 allow（樣式同宣告的範圍）
   secretFiles: { allow: [] },
   maxConsecutiveFailures: 3,

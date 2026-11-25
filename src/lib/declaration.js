@@ -10,7 +10,7 @@ const TEMPLATE_PATH = path.join(__dirname, '..', '..', 'templates', 'declaration
 const SCOPE_KINDS = ['modify', 'add', 'delete'];
 const SCOPE_LABELS = { modify: '要修改', add: '要新增', delete: '要刪除' };
 const TEXT_FIELDS = { entry: '入口', verify: '驗證方式', nonGoals: '不做什麼' };
-const SUMMARY_FIELDS = { did: '做了什麼', why: '為什麼', leftover: '遺留問題' };
+const SUMMARY_FIELDS = { did: '做了什麼', why: '為什麼', leftover: '遺留問題', projectDoc: '專案文件是否需要更新' };
 
 // 標題關鍵字 → 欄位。順序有意義：「範圍變更紀錄」要先於其他欄位判斷。
 const HEADING_KEYS = [
@@ -24,6 +24,7 @@ const HEADING_KEYS = [
   ['did', /做了什麼/],
   ['why', /為什麼/],
   ['leftover', /遺留/],
+  ['projectDoc', /專案文件/],
 ];
 const HEADING_RE = /^#{2,3}\s+(.*)$/;
 const NONE_RE = /^(無|沒有|none|n\/a|na)[。.]?$/i;
@@ -97,7 +98,7 @@ function parseDeclaration(text) {
   const summaryMissing = [];
   for (const [key, label] of Object.entries(SUMMARY_FIELDS)) {
     summary[key] = meaningfulLines(sections[key]).join('\n');
-    if (!summary[key]) summaryMissing.push(label);
+    if (!summary[key]) summaryMissing.push({ key, label });
   }
   return { scope, texts, missing, summary, summaryMissing };
 }

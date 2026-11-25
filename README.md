@@ -28,7 +28,10 @@ install 會做的事：
 1. 判斷環境：既有 git 直接用；SVN 工作目錄就在最上層疊一層本機 git 並產生 `.gitignore`；都不是就建新的。
 2. 在 AGENTS.md 寫入一段有標記的 guardian 流程說明（檔案其他內容不動），並為所選 IDE 寫入指向檔。
 3. 寫入 `.guardian/config.json` 與 pre-commit hook。
-4. 記錄保護內容的 hash，留第一份快照。
+4. 專案沒有 `PROJECT.md` 時建立一份空白模板（已有就不動）。
+5. 記錄保護內容的 hash，留第一份快照。
+
+`PROJECT.md` 是換 session 或交接時讓 AI 與同仁掌握專案脈絡的入口。安裝後請 AI 讀過專案、和你對談把它填起來；之後 AI 會在開工前讀它、方向改變時更新它，finish 時也必須表態這次需不需要更新。檔名可用設定檔的 `projectDoc` 更改。
 
 可重複執行，只補缺少的部分，也可以用來加選 IDE。不改任何 IDE 的權限設定，不啟動背景程序。
 

@@ -13,6 +13,7 @@ const { verifyManifest } = require('../lib/protect');
 const { readLastSnapshot } = require('../lib/snapshot');
 const { readJson } = require('../lib/util');
 const daemon = require('../lib/daemon');
+const { projectDocState, STATE_MISSING, STATE_UNFILLED } = require('../lib/projectdoc');
 const { PROBLEM_LABELS } = require('./human');
 const { describeEntries } = require('./worktree');
 
@@ -39,6 +40,7 @@ function collectStatus(repo, config) {
       .filter(e => e.managed && !e.missing && e.idleDays >= config.worktree.idleDays)
       .map(e => ({ name: e.name, idleDays: e.idleDays, task: e.task ? e.task.description : null, dirty: e.dirty })),
     daemon: daemon.running(repo),
+    projectDoc: config.projectDoc ? { file: config.projectDoc, state: projectDocState(repo.root, config.projectDoc) } : null,
   };
 }
 
@@ -65,6 +67,12 @@ function runStatus(cwd, { flags }) {
   }
   console.log(`  最近快照：${status.lastSnapshot ? `${status.lastSnapshot.at}（${status.lastSnapshot.label}）` : '（無）'}`);
   console.log(`  背景快照：${status.daemon ? `執行中（pid ${status.daemon.pid}）` : '沒有在執行（guardian daemon start）'}`);
+  if (status.projectDoc && status.projectDoc.state === STATE_UNFILLED) {
+    console.log(`  [提醒] ${status.projectDoc.file} 還是空白模板：請 AI 讀過專案後和你對談填寫。`);
+  }
+  if (status.projectDoc && status.projectDoc.state === STATE_MISSING) {
+    console.log(`  [提醒] 找不到 ${status.projectDoc.file}：執行 guardian install 可重新建立模板。`);
+  }
   for (const w of status.idleWorktrees) {
     console.log(`  [提醒] worktree「${w.name}」已閒置 ${w.idleDays} 天，還有工作內容（${w.task ? `任務：${w.task}` : `${w.dirty} 個未 commit 的檔案`}），請決定去留。`);
   }

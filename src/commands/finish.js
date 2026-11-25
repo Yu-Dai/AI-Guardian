@@ -57,11 +57,13 @@ function assertAllStamped(repo, task) {
   }
 }
 
-function readSummary(repo) {
+function readSummary(repo, config) {
   if (!fs.existsSync(repo.declarationPath)) throw new Blocked('declaration-missing');
   const parsed = parseDeclaration(fs.readFileSync(repo.declarationPath, 'utf8'));
-  if (parsed.summaryMissing.length) {
-    throw new Blocked('finish-summary-missing', { detail: parsed.summaryMissing.map(m => `- ${m}`).join('\n') });
+  // 停用專案脈絡文件的專案不要求表態
+  const missing = parsed.summaryMissing.filter(m => config.projectDoc || m.key !== 'projectDoc');
+  if (missing.length) {
+    throw new Blocked('finish-summary-missing', { detail: missing.map(m => `- ${m.label}`).join('\n') });
   }
   return parsed;
 }
@@ -281,6 +283,7 @@ function buildLog(repo, config, task, parsed, outcome) {
     '',
     parsed.summary.leftover,
     '',
+    ...(config.projectDoc ? [`### ${config.projectDoc} 是否需要更新`, '', parsed.summary.projectDoc, ''] : []),
   );
   return lines.join('\n');
 }
@@ -333,7 +336,7 @@ function runFinish(cwd, { flags }) {
 
   assertClean(repo);
   if (config.mode === MODE_DEV) assertAllStamped(repo, task);
-  const parsed = readSummary(repo);
+  const parsed = readSummary(repo, config);
 
   if (handleUpstream(repo, task, flags.upstream)) {
     console.log('[guardian] 已併入上游最新變更，戳記已失效。');

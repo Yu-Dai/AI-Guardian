@@ -203,7 +203,7 @@ forbidden: 不要用 git merge 或 cherry-pick 把實驗分支的內容帶進主
 title: 併回主線前，要先讓使用者看過結果
 what: 檢查都通過了，但還沒有使用者同意併回 {{target}} 的紀錄。
 why: 關卡只能確認「沒有違規」，不能確認「做出來的是使用者要的」。合併前對齊，比合併後才發現不對便宜。
-next: 向使用者展示結果：改了哪些檔案、怎麼實際試、check 報告（.guardian/report.md）的重點、還有什麼沒做。
+next: 向使用者展示結果：改了哪些檔案、怎麼實際試、check 報告（.guardian/report.md）的重點、還有什麼沒做、專案脈絡文件有沒有更新與理由。
 使用者同意後執行 guardian finish --approved。使用者要求修改就照改，重跑 check 與 commit 後再展示一次。
 forbidden: 使用者還沒明確同意就加上 --approved。
 
@@ -234,8 +234,9 @@ forbidden: 不要用 git reset 把合併退掉來閃過檢查。
 title: 完成摘要還沒填
 what: .guardian/current-task.md 的「完成摘要」以下欄位是空的：
 {{detail}}
-why: 任務日誌的事實部分由 guardian 填，但「做了什麼、為什麼、遺留問題」只有你知道，下一個接手的人要靠它。
-next: 填完這三欄（沒有遺留問題就寫「無」），再重跑 guardian finish。這份檔案不進版控，修改它不需要重跑 check。
+why: 任務日誌的事實部分由 guardian 填，但「做了什麼、為什麼、遺留問題、專案文件要不要更新」只有你知道，下一個接手的人要靠它。
+next: 填完這幾欄（沒有遺留問題就寫「無」），再重跑 guardian finish。這份檔案不進版控，修改它不需要重跑 check。
+「專案文件是否需要更新」：這次任務改變了方向、架構或決策，就先更新專案脈絡文件（改完要重跑 check 與 commit），再寫改了哪一節；沒有就寫「不需要」與理由。
 forbidden: 不要寫空泛內容（例如「完成任務」）。
 
 === finish-upstream-ask ===

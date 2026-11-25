@@ -271,6 +271,7 @@
         <li>自動判斷環境：已是 git 就直接用；是 SVN 工作目錄就在最上層疊一層本機 git 並產生 <code>.gitignore</code>；都不是就建新的。</li>
         <li>詢問要支援哪些 IDE（可複選），或用 <code>--ides=kilo,claude</code> 直接指定。</li>
         <li>在 <code>AGENTS.md</code> 寫入 guardian 的流程區塊；為不會原生讀取它的 IDE 寫一個指向檔（例如 Claude Code 是在 <code>CLAUDE.md</code> 加一行 <code>@AGENTS.md</code>）。</li>
+        <li>專案沒有 <code>PROJECT.md</code> 時建立一份空白模板，提醒你請 AI 讀過專案後和你對談填寫。</li>
         <li>寫入設定檔與 pre-commit hook，記下保護內容的 hash，留第一份快照。</li>
       </ul></div>
       <div class="col-block"><div class="col-title">不會做的事</div><ul>
@@ -283,6 +284,7 @@
       <div class="col-keep"><div class="col-title">留下什麼</div><ul>
         <li><code>AGENTS.md</code> 裡的 guardian 區塊</li>
         <li>所選 IDE 的指向檔</li>
+        <li><code>PROJECT.md</code>（原本沒有時）：跨 session 與交接的脈絡入口，由 AI 維護</li>
         <li><code>.guardian/config.json</code></li>
         <li>新專案與 SVN：現有內容成為 main 的第一筆 commit。既有 git：guardian 寫入的檔案自己提交成一筆（你有未提交修改的檔案除外）。</li>
       </ul></div>
@@ -397,7 +399,7 @@
         <li>確認工作目錄乾淨、每筆 commit 都有戳記、AI 填了完成摘要。</li>
         <li><b>展示關卡</b>：要併回主線時先擋下，AI 向你展示結果，你同意後 AI 才帶 <code>--approved</code> 完成合併。</li>
         <li>依設定收尾，三選一：併回目標分支（預設）、保留分支請人開 PR、保留分支交給人。</li>
-        <li>寫任務日誌並提交。事實由 guardian 填，AI 只寫「做了什麼、為什麼、遺留問題」。</li>
+        <li>寫任務日誌並提交。事實由 guardian 填，AI 只寫「做了什麼、為什麼、遺留問題、PROJECT.md 是否需要更新」。</li>
         <li>留最後一份快照；在 worktree 裡則移除該 worktree。</li>
         <li>SVN 專案：列出要 <code>svn add</code> 與 <code>svn delete</code> 的檔案。</li>
       </ul></div>
@@ -627,6 +629,7 @@
     <div class="q"><h3>轉正是整檔取用，不是合併（已確認）</h3><p><b>現況：</b><code>--from-lab</code> 把選定的檔案整個從實驗拿過來。實驗期間主線若改了同一個檔案，主線的修改會被蓋掉，guardian 只會提醒、不會擋。</p></div>
     <div class="q"><h3>「人工確認」的驗證項目不擋</h3><p><b>現況：</b>上板驗證這類機器跑不了的項目，只會以「待人工確認」出現在報告與任務日誌，不影響 check 與 finish。展示關卡是你實際把關的時間點。</p></div>
     <div class="q"><h3>背景快照要你手動啟動</h3><p><b>現況：</b>安裝不啟動任何常駐程序，電腦重開後也要再執行一次 <code>guardian daemon start</code>。沒啟動時 start 與 status 會提醒，自動清理也不會發生。</p></div>
+    <div class="q"><h3>PROJECT.md：強制表態，不強制更新（已確認）</h3><p><b>現況：</b>install 沒有 PROJECT.md 就建立空白模板；AI 開工前要讀、方向或架構改變時要更新，更新它不需要宣告範圍。finish 的完成摘要必須寫「是否需要更新」與理由，你在展示關卡看得到。guardian 不檢查它到底有沒有被更新，避免變成每次任務都硬寫的流水帳。</p></div>
     <div class="q"><h3>保留為弱模型設計的兩個行為</h3><p><b>現況：</b>同一條規則連續失敗 3 次，訊息改為「停手，向使用者回報」；不能把整個專案宣告成範圍。這次沒有放寬。</p></div>
   </div>
 </section>
@@ -634,7 +637,7 @@
 </div></main>
 
 <footer><div class="wrap">
-  對應程式碼狀態：31 項整合測試通過。尚未實機驗證：真的 SVN 工作目錄、各 IDE 是否如預期讀到 AGENTS.md、公司 LLM API、VS Code 開著 worktree 時的移除、需要互動式終端機的路徑（選 IDE 的提問、bypass、trust）。細節見 PROJECT.md。
+  對應程式碼狀態：32 項整合測試通過。尚未實機驗證：真的 SVN 工作目錄、各 IDE 是否如預期讀到 AGENTS.md、公司 LLM API、VS Code 開著 worktree 時的移除、需要互動式終端機的路徑（選 IDE 的提問、bypass、trust）。細節見 PROJECT.md。
 </div></footer>
 
 </body>

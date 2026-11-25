@@ -102,6 +102,7 @@ function fillSummary(dir) {
   text = insertAfterHeading(text, /做了什麼/, ['改了 a()']);
   text = insertAfterHeading(text, /為什麼/, ['需求']);
   text = insertAfterHeading(text, /遺留/, ['無']);
+  text = insertAfterHeading(text, /專案文件/, ['不需要：沒有改變方向或架構']);
   write(dir, DECLARATION, text);
 }
 
