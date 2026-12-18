@@ -15,12 +15,16 @@ guardian — AI Guardian 團隊版
   guardian scope <modify|add|delete> <路徑...> --reason="<理由>"   範圍鎖定後擴大範圍
   guardian check                                         本機 CI，全過才發戳記
   git add -A && git commit -m "<訊息>"                   pre-commit 只比對戳記
+  guardian audit                                         產生交接檔，交給隔離的審查者（subagent 或新 session）
   guardian finish [--approved] [--upstream=merge|skip]   收尾：使用者同意後併回、寫任務日誌
 
 實驗任務（AI 執行）：
   guardian start --lab "<描述>"                          開實驗分支：不用宣告、不跑關卡、不會被合併
   guardian finish --discard                              丟掉實驗，回到開始時的狀態
   guardian start "<任務描述>" --from-lab[=<名稱>] [路徑...]   轉正：把實驗的變更帶進一般任務
+
+做法指引：
+  guardian playbook [<名稱>]        不帶參數列出全部；帶名稱印出該份做法（對談、設計、實驗、文件、審查）
 
 復原：
   guardian snapshot                 立刻建立一份快照
@@ -44,6 +48,8 @@ const COMMANDS = {
   start: { load: () => require('./commands/start').runStart },
   scope: { load: () => require('./commands/scope').runScope, valueFlags: ['reason'] },
   check: { load: () => require('./commands/check').runCheck },
+  audit: { load: () => require('./commands/audit').runAudit },
+  playbook: { load: () => require('./commands/playbook').runPlaybook },
   hook: { load: () => require('./commands/hook').runHook },
   finish: { load: () => require('./commands/finish').runFinish },
   snapshot: { load: () => require('./commands/recover').runSnapshot },

@@ -3,6 +3,7 @@
 /** start：建立任務分支與 baseline。一般任務另有宣告檔；實驗任務（--lab）沒有。 */
 
 const fs = require('fs');
+const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const git = require('../lib/git');
@@ -16,6 +17,7 @@ const worktrees = require('../lib/worktree');
 const daemon = require('../lib/daemon');
 const lab = require('../lib/lab');
 const { writeText, nowIso } = require('../lib/util');
+const { projectDocState, STATE_UNFILLED } = require('../lib/projectdoc');
 
 const BASE_LATEST = 'latest';
 const BASE_CURRENT = 'current';
@@ -216,7 +218,7 @@ function runStart(cwd, { flags, positional }) {
     console.log(`  分支：${branch}（不會被合併）　基於：${baseLabel}`);
     if (!daemon.running(repo)) console.log('  [提醒] 背景快照沒有在執行，請使用者執行 guardian daemon start。');
     printNext([
-      '自由實驗：不用宣告、不用 check，可以隨時 commit',
+      '執行 guardian playbook lab，照裡面的步驟做（不用宣告、不用 check，可以隨時 commit）',
       '把結果展示給使用者看',
       '由使用者決定：丟掉（guardian finish --discard）、整個轉正（guardian start "<任務描述>" --from-lab）、或只留幾個檔案（加上路徑）',
     ]);
@@ -262,7 +264,12 @@ function runStart(cwd, { flags, positional }) {
     ]);
     return 0;
   }
+  const docUnfilled = config.projectDoc && projectDocState(repo.root, config.projectDoc) === STATE_UNFILLED;
+  if (docUnfilled) {
+    console.log(`  [提醒] ${config.projectDoc} 還是空白模板。建議先向使用者確認要不要先填：guardian playbook align`);
+  }
   printNext([
+    ...(config.projectDoc && !docUnfilled ? [`讀 ${config.projectDoc}${config.archMap && fs.existsSync(path.join(repo.root, config.archMap)) ? ` 與 ${config.archMap}` : ''}`] : []),
     '打開 .guardian/current-task.md，填完「範圍、入口、驗證方式、不做什麼」',
     '只改宣告範圍內的檔案',
     '改完執行 guardian check',

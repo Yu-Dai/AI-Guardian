@@ -15,6 +15,8 @@ cd AI-Guardian
 npm link          # 註冊 guardian 指令；不想 link 就用 node <路徑>/bin/guardian.js
 ```
 
+也可以當成 skill 使用：把整個資料夾複製到你 IDE 的 skill 目錄，資料夾裡的 `SKILL.md` 會告訴 AI 怎麼執行。資料夾之後若搬動位置，請在專案重跑一次 `guardian install`（pre-commit hook 記的是絕對路徑）。
+
 在要管理的專案資料夾執行（任何子目錄皆可）：
 
 ```
@@ -31,11 +33,25 @@ install 會做的事：
 4. 專案沒有 `PROJECT.md` 時建立一份空白模板（已有就不動）。
 5. 記錄保護內容的 hash，留第一份快照。
 
-`PROJECT.md` 是換 session 或交接時讓 AI 與同仁掌握專案脈絡的入口。安裝後請 AI 讀過專案、和你對談把它填起來；之後 AI 會在開工前讀它、方向改變時更新它，finish 時也必須表態這次需不需要更新。檔名可用設定檔的 `projectDoc` 更改。
+`PROJECT.md` 是換 session 或交接時讓 AI 與同仁掌握專案脈絡的入口。安裝後請 AI 執行 `guardian playbook align`，照著和你對談把它填起來；之後 AI 會在開工前讀它、方向改變時更新它，finish 時也必須表態這次需不需要更新。檔名可用設定檔的 `projectDoc` 更改。
 
 可重複執行，只補缺少的部分，也可以用來加選 IDE。不改任何 IDE 的權限設定，不啟動背景程序。
 
 支援的 IDE：`kilo`、`claude`、`codex`、`cursor`、`windsurf`、`roo`、`antigravity`、`eli`。原生讀取 AGENTS.md 的（Kilo Code、Codex）不寫額外檔案；Claude Code 是在 `CLAUDE.md` 加一行 `@AGENTS.md`。
+
+## 專案起步
+
+新專案開工前，先把你腦中的想法變成 AI 也確認過的脈絡。每一步都是一份 playbook，AI 執行 `guardian playbook <名稱>` 取得做法：
+
+| 順序 | playbook | 做什麼 |
+| --- | --- | --- |
+| 1 | `align` | 你描述 User Journey 與環境，AI 重述到你同意，並列出它能獨立完成與需要你協助的事 |
+| 2 | `debug-system` | 設計讓 AI 自己看得到執行結果的機制，定下 smoke test |
+| 3 | `arch-map` | 把架構畫成 HTML（預設 `docs/architecture.html`）給你確認 |
+| 4 | `lab` | 在實驗任務裡把有風險的功能模組逐一跑通 |
+| 5 | `project-doc` | 把結論寫進 `PROJECT.md`：目標、階段、環境、決策、駁回紀錄 |
+
+這些不是關卡，guardian 不會擋；`guardian status` 會提醒還缺哪些。專案要調整做法時，在 `.guardian/playbooks/` 放同名的 `.md` 整份覆寫，再執行 `guardian trust`。
 
 ## 一般任務
 
@@ -44,14 +60,39 @@ guardian start "<任務描述>"     建立任務分支、宣告檔（.guardian/c
 （AI 填宣告、動工）
 guardian check                  本機 CI 六關，全過才發戳記；沒過照訊息修正後重跑
 git add -A && git commit        pre-commit 只比對戳記
-guardian finish                 先擋下，請 AI 向你展示結果
+guardian audit                  產生交接檔；AI 開一個隔離的審查者（subagent 或新 session）填審查結果
+guardian finish                 先擋下，請 AI 向你展示結果與審查發現
 guardian finish --approved      你同意後：併回、寫任務日誌（.guardian/logs/）
 （由人）git push 或 svn commit
 ```
 
 check 的六關：宣告是否填完 → 範圍比對 → 靜態檢查 → 編譯 → smoke test → AI review。
 編譯、smoke、AI review 在 `.guardian/config.json` 設定，沒設定就略過。
-靜態檢查內建四條規則：TODO 類標記、舊版備份檔名、衝突標記、機密檔（`.env`、金鑰、憑證）。機密檔請加進 `.gitignore`；確定不是機密的路徑由人列在設定檔的 `secretFiles.allow`。
+靜態檢查內建五條規則：TODO 類標記、舊版備份檔名、衝突標記、機密檔（`.env`、金鑰、憑證）、Fallback 開關。機密檔請加進 `.gitignore`；確定不是機密的路徑由人列在設定檔的 `secretFiles.allow`。
+
+### Fallback 開關
+
+專案還不是正式階段時，所有 fallback 應該用全域開關包住並保持關閉，錯誤才會直接浮現。把開關登記在設定檔，check 看到開著就擋：
+
+```json
+"fallback": {
+  "allowed": false,
+  "switches": [{ "file": "src/config.h", "on": "ENABLE_FALLBACK\\s+1" }]
+}
+```
+
+`on` 是正規表示式，檔案裡有任何一行符合就視為開啟。進入正式階段後由人把 `allowed` 改成 `true`。
+
+### 隔離審查
+
+commit 之後、finish 之前，由一個沒有參與開發的審查者檢查六件事：smoke test 是否過時、Fallback 是否確實關閉、類似用途的多個變數、雙來源、專案脈絡文件是否過時、只憑文件能不能接手。它不看程式寫得好不好。
+
+`guardian audit` 會寫出交接檔 `.guardian/audit-brief.md` 與備好格式的結果檔 `.guardian/audit-result.md`。AI 開一個 subagent（工具不支援時請你開新 session），只交給它一句話：「讀 `.guardian/audit-brief.md`，照裡面的指示完成審查。」
+
+- 結果綁定被審查內容的 tree hash，審查後再改任何檔案就要重審。
+- 有「有問題」或「無法判斷」時，finish 會擋下，AI 必須原樣給你看；你決定修，或接受並帶 `--approved` 繼續（會記入任務日誌）。
+- guardian 只驗格式與 hash，無法證明結果真的是另一個審查者填的。
+- 設定檔的 `audit.enabled` 可關閉；實驗任務與腳本模式不跑。
 
 ## 實驗任務
 
@@ -98,7 +139,8 @@ guardian restore protected  # 還原被改動的 guardian 規則區塊、設定�
 | 指令 | 用途 |
 | --- | --- |
 | `guardian scope <modify\|add\|delete> <路徑...> --reason="..."` | 範圍鎖定後擴大範圍（必須附理由） |
-| `guardian status [--json]` | 專案現況、警告與閒置提醒 |
+| `guardian status [--json]` | 專案現況、警告、閒置提醒，以及專案起步還缺什麼 |
+| `guardian playbook [<名稱>]` | 列出或印出做法指引 |
 | `guardian snapshot` | 立刻建立一份快照 |
 | `guardian worktree remove <名稱> [--force]` | 補救用：手動移除 worktree |
 | `guardian sync` | SVN 專案：`svn update` 後記成一筆同步 commit |
@@ -109,6 +151,7 @@ guardian restore protected  # 還原被改動的 guardian 規則區塊、設定�
 
 - 設定：手改 `.guardian/config.json`，再執行 `guardian trust`。
 - 失敗訊息：複製 `templates/messages.md` 中要改的段落到專案的 `.guardian/messages.md`。
+- 做法指引：複製 `templates/playbooks/` 裡要改的那份到專案的 `.guardian/playbooks/`。隔離審查的六個檢查項代號（`smoke`、`fallback` 等）請保留。
 - 靜態規則：在專案的 `.guardian/checks/` 放 `*.js`，介面見 `src/gates/static.js` 開頭的說明。
 
 ## 測試

@@ -15,6 +15,8 @@ function locate(cwd) {
     configPath: path.join(guardianDir, 'config.json'),
     declarationPath: path.join(guardianDir, 'current-task.md'),
     reportPath: path.join(guardianDir, 'report.md'),
+    auditBriefPath: path.join(guardianDir, 'audit-brief.md'),
+    auditResultPath: path.join(guardianDir, 'audit-result.md'),
     logsDir: path.join(guardianDir, 'logs'),
     // 每個 worktree 各自的狀態
     stateDir: path.join(info.gitDir, 'guardian'),

@@ -128,8 +128,8 @@ title: 靜態檢查沒過
 what: 以下位置違反靜態規則：
 {{detail}}
 why: 這些是補丁、殭屍碼、技術債或機密外洩的常見痕跡，進了版控就很難清乾淨。
-next: 逐條修正後重跑 guardian check。暫時解請確實完成或移除，舊版檔案請直接刪除（並用 guardian scope delete 宣告）而不是改名留著，機密檔請加進 .gitignore。
-forbidden: 不要用改寫字樣（例如把 TODO 拆開寫）來躲規則，不要修改或刪除規則檔。
+next: 逐條修正後重跑 guardian check。暫時解請確實完成或移除，舊版檔案請直接刪除（並用 guardian scope delete 宣告）而不是改名留著，機密檔請加進 .gitignore，Fallback 開關請關掉。
+forbidden: 不要用改寫字樣（例如把 TODO 拆開寫）來躲規則，不要修改或刪除規則檔，不要為了讓測試通過而打開 Fallback 開關。
 
 === build-failed ===
 title: 編譯沒過
@@ -204,8 +204,42 @@ title: 併回主線前，要先讓使用者看過結果
 what: 檢查都通過了，但還沒有使用者同意併回 {{target}} 的紀錄。
 why: 關卡只能確認「沒有違規」，不能確認「做出來的是使用者要的」。合併前對齊，比合併後才發現不對便宜。
 next: 向使用者展示結果：改了哪些檔案、怎麼實際試、check 報告（.guardian/report.md）的重點、還有什麼沒做、專案脈絡文件有沒有更新與理由。
+也要原樣展示隔離審查的結果，不要只挑好的講：
+{{audit}}
 使用者同意後執行 guardian finish --approved。使用者要求修改就照改，重跑 check 與 commit 後再展示一次。
 forbidden: 使用者還沒明確同意就加上 --approved。
+
+=== audit-not-ready ===
+title: 還不能開始隔離審查
+what: {{detail}}
+why: 審查結果綁定「被審查的那一份內容」。內容還沒通過 check 並 commit，審查完又會變動，結果馬上失效。
+next: 先完成：guardian check → git add -A && git commit -m "<訊息>"，再執行 guardian audit。
+forbidden: 不要用 git commit --no-verify 跳過 check。
+
+=== finish-audit-missing ===
+title: 還沒有對得上的隔離審查結果
+what: {{detail}}
+why: finish 前要由沒有參與開發的審查者檢查 smoke test、Fallback、重複變數、雙來源與文件是否過時。這些問題寫的人自己最不容易看到。
+next: 執行 guardian audit，照它印出的步驟開一個隔離的審查者。審查者完成後再執行 guardian finish。
+forbidden: 不要自己建立或填寫 .guardian/audit-result.md，也不要把舊結果裡的 tree 改成新的。
+
+=== finish-audit-incomplete ===
+title: 隔離審查的結果沒有填完
+what: 以下項目缺少結論或證據（結論只能是：通過、有問題、無法判斷）：
+{{detail}}
+why: 每一項都要表態並附證據，否則無從分辨是檢查過了還是跳過了。
+next: 請審查者補完這幾項（同一個審查者，或重新開一個並給它同一句指示：讀 .guardian/audit-brief.md，照裡面的指示完成審查）。補完後執行 guardian finish。
+forbidden: 不要自己替審查者填上結論。
+
+=== finish-audit-findings ===
+title: 隔離審查發現需要使用者決定的項目
+what: 以下項目的結論是「有問題」或「無法判斷」：
+{{detail}}
+why: guardian 不判斷審查內容的對錯，這些要由使用者決定：現在修，還是接受並記錄。
+next: 把上面的內容原樣給使用者看，問他要怎麼處理。
+  要修：照使用者的意思修改 → guardian check → commit → guardian audit（重新審查）→ guardian finish。
+  使用者接受現狀：guardian finish --approved（會記入任務日誌）。
+forbidden: 使用者還沒明確回答就加上 --approved；不要修改審查結果檔讓它變成通過。
 
 === finish-dirty ===
 title: 工作目錄不乾淨，不能收尾

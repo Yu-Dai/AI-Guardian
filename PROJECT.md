@@ -33,7 +33,11 @@
 
 對應同仁回報的四個問題：亂改 skill、亂刪檔案、誤砍 worktree、補丁與殭屍碼。
 
-**指導原則**：不為特定模型或工具量身訂製，也不限制 AI 的能力。guardian 只做兩件事：**驗結果**（關卡）與**留後路**（快照）。同仁用 Kilo Code、Claude Code 或其他工具，體驗應該一致。
+**指導原則**：不為特定模型或工具量身訂製，也不限制 AI 的能力。guardian 做三件事：**驗結果**（關卡）、**留後路**（快照）、**指出下一步**（每個指令的回傳與 playbook）。同仁用 Kilo Code、Claude Code 或其他工具，體驗應該一致。
+
+**分類判準**（決定一件事該放哪裡）：程式能判定對錯的做成關卡；判定不了但做法寫得下來的做成 playbook；因團隊而異的留在 AGENTS.md 的 guardian 區塊外。
+
+**方法論來源**：使用者的 VibeCoding 工作流。拉平認知線（User Journey 對談與重述 → 設計除錯機制 → 架構圖 → 實驗跑通 → 專案脈絡文件）→ 新 session 動工並做 smoke test → 人實際驗證 → 隔離審查（不看程式好壞，只看 smoke 是否過時、Fallback 是否關閉、重複變數、雙來源、文件是否過時）。前半段由 playbook 引導，後半段由關卡與審查收據強制。
 
 ---
 
@@ -42,14 +46,17 @@
 - **技術棧**：Node.js（>= 18）CommonJS，**零 runtime 相依**（公司環境沒有 git server，npm 也不一定通）；測試用內建 `node:test`。版控操作一律呼叫本機 `git`。純 CLI，沒有任何網頁介面或網路服務。
 - **主要架構**：本機 git 當工作層（SVN 專案則在工作目錄上疊一層本機 git）。
   - **約定**（軟性）：專案根目錄 AGENTS.md 裡的一段流程說明，各 IDE 透過它讀到。
-  - **關卡層**：`start → check → commit → finish`，沒過就以四段式訊息擋下。
+  - **引導**（軟性）：每個指令的回傳都帶「下一步」，需要時指名一份 playbook（`guardian playbook <名稱>`）。AI 不必記住整套流程。
+  - **關卡層**：`start → check → commit → audit → finish`，沒過就以四段式訊息擋下。
   - **復原層**：快照存在專案自己的 `.git` 裡，背景程序定時留存。
 
 ### 流程
 
 ```
-install（選 IDE）→ start → AI 動工 → check（沒過回去改）→ commit（只驗戳記）
-                → finish（使用者同意後併回、寫日誌）→ 同仁送出（git push / svn commit）
+專案起步（一次）：install → playbook align（對談）→ debug-system → arch-map → 實驗（lab）→ project-doc
+
+每個任務：start → AI 動工 → check（沒過回去改）→ commit（只驗戳記）
+        → audit（隔離審查者填結果）→ finish（使用者同意後併回、寫日誌）→ 同仁送出（git push / svn commit）
 
 實驗：start --lab → 自由實驗與展示 → 丟掉（finish --discard）或轉正（start --from-lab）
 ```
@@ -60,9 +67,11 @@ install（選 IDE）→ start → AI 動工 → check（沒過回去改）→ co
 | --- | --- |
 | `bin/guardian.js` | CLI 入口 |
 | `src/cli.js` | 指令分派、統一的「擋下」輸出 |
-| `src/commands/` | 一個指令一個檔：install / start / scope / check / hook / finish / worktree / recover（snapshot、restore、daemon）/ status（含 sync）/ human（bypass、trust） |
+| `src/commands/` | 一個指令一個檔：install / start / scope / check / hook / audit / finish / playbook / worktree / recover（snapshot、restore、daemon）/ status（含 sync）/ human（bypass、trust） |
 | `src/gates/` | check 的六關，一關一檔：declaration / scope / static / build / smoke / review |
-| `src/rules/` | 靜態檢查規則，**一條規則一個檔**（專案自訂規則放 `.guardian/checks/`） |
+| `src/rules/` | 靜態檢查規則，**一條規則一個檔**（專案自訂規則放 `.guardian/checks/`）。含 Fallback 開關規則 |
+| `src/lib/playbook.js`、`templates/playbooks/` | playbook 的載入（專案可覆寫）與六份內建內容：align / debug-system / arch-map / lab / project-doc / audit |
+| `src/lib/audit.js` | 隔離審查：產生交接檔與結果檔格式、解析結果。檢查項的代號要和 `templates/playbooks/audit.md` 一致 |
 | `src/lib/git.js` | git 包裝與 plumbing（用暫存 index 凍結工作區，不動使用者的 index） |
 | `src/lib/snapshot.js` | 快照：建立、列出、還原、過期清理 |
 | `src/lib/agents.js`、`ide.js` | AGENTS.md 的 guardian 區塊；各 IDE 的指向檔對照 |
@@ -71,7 +80,8 @@ install（選 IDE）→ start → AI 動工 → check（沒過回去改）→ co
 | `src/lib/` 其餘 | 設定、任務狀態、宣告解析、戳記、稽核、保護內容的 hash、訊息範本、報告 |
 | `templates/messages.md` | 所有失敗訊息（四段：哪裡沒過／為什麼／下一步／禁止的捷徑），調整引導不用改程式 |
 | `templates/agents-block.md` | 寫進 AGENTS.md 的流程說明 |
-| `templates/` 其餘 | 任務宣告範本、driver 用 .gitignore、AI review prompt |
+| `templates/` 其餘 | 任務宣告範本、專案脈絡文件範本、driver 用 .gitignore、AI review prompt |
+| `SKILL.md` | 讓整個資料夾可以直接當成一個 skill 放進各 IDE 的 skill 目錄 |
 | `test/` | 以暫存 git repo 跑完整流程的整合測試 |
 | `docs/lifecycle.html` | 給人看的流程說明頁 |
 
@@ -80,9 +90,11 @@ install（選 IDE）→ start → AI 動工 → check（沒過回去改）→ co
 | 位置 | 內容 | 是否進版控 |
 | --- | --- | --- |
 | `AGENTS.md` | 規則本體；guardian 只維護其中一段有標記的區塊 | 是 |
-| `.guardian/config.json` | 專案設定（模式、IDE、build / smoke / review、收尾方式、保護路徑、保留天數） | 是 |
+| `.guardian/config.json` | 專案設定（模式、IDE、build / smoke / review、隔離審查、Fallback 開關、架構圖位置、收尾方式、保護路徑、保留天數） | 是 |
+| `.guardian/playbooks/<名稱>.md` | 專案覆寫的 playbook（沒有就用內建的）；保護路徑 | 是 |
 | `.guardian/logs/<任務>.md` | 任務日誌，一任務一檔 | 是 |
 | `.guardian/current-task.md`、`.guardian/report.md` | 進行中的宣告與 check 報告（人和 AI 讀同一份） | 否（寫在 `.git/info/exclude`） |
+| `.guardian/audit-brief.md`、`.guardian/audit-result.md` | 隔離審查的交接檔與結果檔；finish 後刪除，結果寫進任務日誌 | 否（同上） |
 | `.git/guardian/` | 任務狀態、戳記、稽核紀錄、保護內容的 hash、編譯與 smoke 輸出 | 否（不會出現在任何 diff） |
 | `.git` 的 `refs/guardian/` | baseline 與所有快照（含各 worktree 的） | 否（不在分支上、不會被 push） |
 | `~/.ai-guardian/worktrees/<專案>/<名稱>/` | 平行作業的 worktree（上鎖）。**專案外唯一的東西，而且不是備份** | 專案目錄外 |
@@ -90,14 +102,19 @@ install（選 IDE）→ start → AI 動工 → check（沒過回去改）→ co
 ### 怎麼 build 和驗證
 
 - 不需要 build，也沒有相依要安裝。
-- 跑測試：`npm test`（等同 `node --test test/flow.test.js`），約三分鐘。測試會在系統暫存目錄建立真的 git repo 走完整流程。
+- 跑測試：`npm test`（等同 `node --test test/flow.test.js`），視機器約半分鐘到三分鐘。測試會在系統暫存目錄建立真的 git repo 走完整流程。
 - 手動試用：在任一資料夾執行 `node <本專案>/bin/guardian.js install`，或 `npm link` 後直接用 `guardian`。
 
 ### 實作狀態
 
-以下都已實作並有整合測試：install（環境判斷、選 IDE）、start、scope、check 六關、pre-commit 戳記、finish（含展示關卡）、實驗任務、worktree 平行作業、快照與還原、背景快照與自動清理、status。
+以下都已實作並有整合測試：install（環境判斷、選 IDE）、start、scope、check 六關（含 Fallback 開關規則）、pre-commit 戳記、audit 與審查收據、finish（含展示關卡）、playbook、實驗任務、worktree 平行作業、快照與還原、背景快照與自動清理、status。
 
-尚未做的只有**實機驗證**：真的 SVN 工作目錄、kernel 大目錄的快照成本、公司 LLM API、各 IDE 是否如預期讀到 AGENTS.md、VS Code 開著 worktree 時的移除、需要互動式終端機的路徑（選 IDE 的提問、bypass、trust）。
+尚未做：
+
+- **強弱模型實測**：引導訊息與 playbook 的措辭還沒有在弱模型（Kilo Code + Qwen）上跑過，見待決事項 12。
+- **給同仁練習「自己設計 git + CLI 工作流」的教學用 skill**：等工具本身穩定後再規劃。
+
+另外還缺**實機驗證**：真的 SVN 工作目錄、kernel 大目錄的快照成本、公司 LLM API、各 IDE 是否如預期讀到 AGENTS.md、VS Code 開著 worktree 時的移除、需要互動式終端機的路徑（選 IDE 的提問、bypass、trust）。
 
 ---
 
@@ -132,6 +149,15 @@ install（選 IDE）→ start → AI 動工 → check（沒過回去改）→ co
 | D25 | 靜態檢查擋下新增的機密檔（`.env`、`*.key`、`*.pem`、`credentials.json` 等；`.env.example` 這類範例除外）。確定不是機密的路徑由人列在設定檔的 `secretFiles.allow` | commit 是整包提交，沒被 `.gitignore` 排除的機密檔會一起進版控；放行權在受保護的設定檔，AI 不能自己解除 |
 | D26 | 專案脈絡文件（`projectDoc`，預設 `PROJECT.md`）：install 沒有就從模板建立、已有不動；AGENTS.md 要求 AI 開工前讀、方向改變時更新；更新它不需要宣告範圍、不列入保護；finish 的完成摘要必須表態「是否需要更新」，寫進任務日誌並在展示關卡呈現。不硬性檢查有沒有更新 | 跨 session 與交接的脈絡入口，關卡只看得到單次 diff。工具無法判斷該不該更新，硬性要求會讓文件變成流水帳並在平行 worktree 之間衝突 |
 
+| D27 | **Playbook**：做法指引是 Markdown，內建在 `templates/playbooks/`，由 `guardian playbook <名稱>` 印出；專案在 `.guardian/playbooks/` 放同名檔案整份覆寫（保護路徑）。不做成各 IDE 的 skill | 和 `messages.md` 同一套覆寫做法；單一來源，工具升級時所有專案一起更新；不支援 skill 的工具也能用。這些內容是框架專用的，使用者不要它們散成一個個 skill |
+| D28 | **引導放在指令的回傳**：每個指令成功或被擋下都指出下一步，需要時指名 playbook。AGENTS.md 只留流程骨架 | AI（尤其弱模型）不必記住整套流程；調整引導只改文字 |
+| D29 | **隔離審查**（`guardian audit`）：commit 之後由 guardian 產生交接檔與備好格式的結果檔，AI 開一個沒參與開發的審查者（subagent；工具不支援就由人開新 session），只交付「讀交接檔照做」一句話。六個檢查項：smoke、fallback、duplicate-vars、dual-source、project-doc、handoff。dev 模式預設必跑，`audit.enabled` 可關；實驗與 script 模式不跑 | 取代「為了 review 另開 session」。交接內容由 guardian 產生而不是開發的 AI 轉述，審查者才不會帶著開發者的結論。這些項目寫的人自己最不容易看到，而且現有的 AI review（patch / duplicate / dead-code）不看這些 |
+| D30 | **審查收據**：結果檔第一行綁定被審查內容的 tree hash；finish 驗「tree 對得上 HEAD、六項都有結論與證據」。有「有問題」或「無法判斷」時一律要使用者同意（`--approved`）才能繼續，並記入任務日誌。guardian 不判斷審查內容的對錯 | 和戳記同一個機制：審查後再改一行就失效。內容的對錯工具判定不了，交給展示關卡的人 |
+| D31 | **Fallback 開關規則**：設定檔 `fallback.switches` 登記全域開關（檔案 + 表示「開啟」的正規表示式）；`fallback.allowed` 為 false（非正式階段，預設）時，靜態檢查看到開關開著就擋。看的是檔案現況，不只這次新增的行。沒被開關包住的 fallback 由隔離審查的 fallback 項目檢查 | 使用者的規則：非正式階段所有 fallback 用全域開關包住且絕不打開，否則 fallback 會吞掉錯誤讓 smoke test 假性通過。放行權在受保護的設定檔 |
+| D32 | **專案起步的產出物只提醒不擋**：脈絡文件空白、沒有架構圖（`archMap`，預設 `docs/architecture.html`）、沒設定 smoke 時，`status`、`install`、`start` 會提醒並指向對應的 playbook | 對談與設計的品質工具驗不了，硬擋只會讓 AI 填表交差 |
+| D33 | **以 skill 形式發佈**：repo 根目錄的 `SKILL.md` 讓整個資料夾可以直接複製到各 IDE 的 skill 目錄使用，不必 `git clone` 加 `npm link` | 公司內網沒有 git server；同仁比較熟悉 skill 的用法。pre-commit hook 記的是安裝當下 CLI 的絕對路徑，資料夾搬動後要重跑 install |
+| D34 | **不分強弱模型模式**：不偵測模型、不提供「弱模型模式」。適應放在工具的回傳（一次只給一個下一步、可照抄的指令、解析結果檔時容許不工整的格式），要調整時依 AI 的行為（例如同一條連續失敗）而不是依模型 | 延續 2026-11-24 的轉向。為弱模型加的硬性儀式會拖累強模型；為弱模型做的每個調整都要確認強模型沒有變差 |
+
 ---
 
 ## 非目標（Non-Goals）
@@ -142,7 +168,9 @@ install（選 IDE）→ start → AI 動工 → check（沒過回去改）→ co
 - [x] 不做 JS/TS 專屬的 AST 檢查；語意類問題交給 AI review，字面可辨識的留在靜態檢查
 - [x] 不依賴 git server、npm registry 或任何對外網路
 - [x] 不做 Web UI 或任何需要開 port 的介面
-- [x] 不做公用 skill 的安裝與選擇（skill 目錄仍受保護，但 guardian 不負責安裝）
+- [x] 不做公用 skill 的安裝與選擇（skill 目錄仍受保護，但 guardian 不負責安裝）。guardian 自己流程用的 playbook 不在此限，它們隨工具發佈、不安裝成 skill（D27）
+- [x] 不做「弱模型模式」或任何依模型切換的行為（D34）
+- [x] 不把對談與設計階段做成關卡（D32）
 - [x] 不備份到專案外
 - [x] 不規定專案的目錄結構（沒有 `src/production`、`lab`、`archive`）
 - [x] 不向下相容舊版 `ai-guardian` 的狀態檔與設定檔
@@ -185,6 +213,15 @@ install（選 IDE）→ start → AI 動工 → check（沒過回去改）→ co
 - **放棄什麼**：由工具規定的目錄結構；「正式程式不可依賴 lab」的檢查（要看懂各語言的 include / import，容易誤判，等真的有人踩到再加）。
 - **舊實作是否已完全刪除？**：不適用（團隊版從未實作目錄結構）。
 
+### 2026-12-18：把使用者的 VibeCoding 方法論包進工具
+
+- **原本方向**：guardian 只管單一任務的執行紀律（宣告、關卡、快照）。專案起步的對談、除錯機制、架構圖，以及事後的 review，都靠使用者自己記得做、自己開新 session。
+- **轉向到**：加上 playbook（引導專案起步）、指令回傳的下一步引導、隔離審查與收據、Fallback 開關規則；脈絡文件模板補上環境資訊、User Journey、駁回紀錄與非正式階段的兩條規則。
+- **為什麼**：使用者檢視後確認 guardian 沒有包下他工作流的前半段與 review 階段；同仁聽完報告想拿去用，需要工具本身就帶著方法。
+- **放棄什麼（這些方向不該再被提議）**：把 playbook 做成各 IDE 的 skill；install 時把 playbook 複製進專案；把對談階段做成硬性關卡；弱模型專用模式。
+- **舊實作是否已完全刪除？**：不適用（都是新增）。
+- **同時修掉的既有問題**：凍結工作區用的暫存 index 沒有沿用原 index 的修改時間，同一秒內修改且大小不變的檔案會被當成沒變，check 可能替舊內容發戳記。
+
 ---
 
 ## 待決事項（Open Questions）
@@ -200,3 +237,8 @@ install（選 IDE）→ start → AI 動工 → check（沒過回去改）→ co
 - [ ] 9. kernel 這類大目錄放到 `~/.ai-guardian/worktrees/` 可能遇到磁碟空間與 Windows 路徑長度限制，是否需要讓位置可設定。
 - [ ] 10. 以下是原本為弱模型設計的行為，目前保留，是否放寬待觀察：同一條規則連續失敗 3 次改為「停手回報」、不能把整個專案宣告成範圍。
 - [ ] 11. 清理的天數（空 worktree 7 天、快照 30 天）是暫定值。
+- [ ] 12. 強弱模型實測還沒做。計畫：在暫存 repo 用同一組任務（單純修改、需要擴大範圍、容易想打補丁、被擋下後自行復原）分別跑 Qwen（經 OpenRouter）與強模型，記錄是否走完流程、被擋次數、有沒有繞路、卡在哪一則訊息；為弱模型做的調整要重跑強模型確認沒有變差。待使用者提供 OpenRouter 金鑰。候選調整：訊息逐級加詳細、AGENTS.md 區塊縮短、容易填錯的自由格式改成指令參數。
+- [ ] 13. 各 IDE 是否支援 subagent（或子任務）沒有實機確認。不支援時的退路是由人開新 session。
+- [ ] 14. 隔離審查的收據是盡力而為：guardian 無法證明結果檔真的是另一個審查者填的（同待決事項 3）。
+- [ ] 15. 每個任務都跑隔離審查的時間與費用成本待觀察；小任務是否需要更輕的版本。
+- [ ] 16. 以 skill 形式發佈時，各 IDE 的 skill 目錄位置與是否讀取 `SKILL.md` 沒有逐一確認。

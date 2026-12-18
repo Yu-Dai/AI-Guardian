@@ -7,10 +7,10 @@
  *   module.exports = {
  *     id: 'rule-id',
  *     description: '這條規則在抓什麼',
- *     check({ addedFiles, addedLines, config }) → [{ file, line?, message }]
+ *     check({ addedFiles, addedLines, config, root }) → [{ file, line?, message }]
  *   }
  * addedLines 是 Map<檔案, [{line, text}]>，只含這次任務新增的行，既有的問題不會被連坐。
- * config 是 .guardian/config.json 的內容（已補上預設值）。
+ * config 是 .guardian/config.json 的內容（已補上預設值）；root 是專案最上層的絕對路徑。
  */
 
 const fs = require('fs');
@@ -39,6 +39,7 @@ function run(ctx) {
     addedFiles: [...changes.added, ...changes.renamed.map(r => r.to)],
     addedLines: git.addedLines(repo, baseTree, tree),
     config,
+    root: repo.root,
   };
 
   const violations = [];

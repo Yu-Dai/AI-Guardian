@@ -96,7 +96,13 @@ function withWorktreeIndex(repo, fn) {
   const tmpIndex = path.join(os.tmpdir(), `guardian-idx-${process.pid}-${rand}`);
   const realIndex = path.join(repo.gitDir, 'index');
   // 複製真實 index 當起點可以沿用它的 stat 快取，大目錄不必整包重新 hash
-  if (fs.existsSync(realIndex)) fs.copyFileSync(realIndex, tmpIndex);
+  if (fs.existsSync(realIndex)) {
+    fs.copyFileSync(realIndex, tmpIndex);
+    // 複本要沿用原 index 的修改時間：git 靠「index 的時間不晚於檔案的時間」判斷 stat 快取是否可信，
+    // 複本的時間若是現在，同一秒內改過、大小又沒變的檔案會被當成沒變，算出來的 tree 就是舊的
+    const { atime, mtime } = fs.statSync(realIndex);
+    fs.utimesSync(tmpIndex, atime, mtime);
+  }
   const env = { GIT_INDEX_FILE: tmpIndex };
   try {
     git(['add', '-A', '--', '.'], { cwd: repo.root, env });

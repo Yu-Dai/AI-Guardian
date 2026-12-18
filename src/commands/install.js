@@ -25,7 +25,7 @@ const { ensureProjectDoc, projectDocState, STATE_UNFILLED } = require('../lib/pr
 const TEMPLATES_DIR = path.join(__dirname, '..', '..', 'templates');
 const BIN_PATH = path.join(__dirname, '..', '..', 'bin', 'guardian.js');
 const HOOK_MARKER = '# ai-guardian-team managed hook';
-const EXCLUDE_ENTRIES = ['.guardian/current-task.md', '.guardian/report.md'];
+const EXCLUDE_ENTRIES = ['.guardian/current-task.md', '.guardian/report.md', '.guardian/audit-brief.md', '.guardian/audit-result.md'];
 const CONFIG_FILE = '.guardian/config.json';
 const SVN_TIMEOUT_MS = 60000;
 const ENV_GIT = 'git';
@@ -108,7 +108,7 @@ function ensureExcludes(repo, report) {
   if (!missing.length) return;
   const prefix = existing && !existing.endsWith('\n') ? '\n' : '';
   writeText(file, existing + prefix + missing.join('\n') + '\n');
-  report.push('把進行中的宣告檔與報告檔加入 .git/info/exclude');
+  report.push('把進行中的宣告檔、報告檔與審查檔加入 .git/info/exclude');
 }
 
 function ensureAgentsBlock(repo, report, toCommit) {
@@ -290,7 +290,10 @@ async function runInstall(cwd, { flags }) {
   if (env.kind === ENV_SVN) console.log('  提醒：.git 與 .guardian/current-task.md 不要加進 SVN。');
   if (!config.ides.length) console.log(`  要加選 IDE：guardian install --ides=<${IDE_KEYS.join('|')}>（可用逗號複選）`);
   if (projectDoc && projectDocState(repo.root, projectDoc) === STATE_UNFILLED) {
-    console.log(`  ${projectDoc} 還是空白模板：請 AI 讀過專案後和你對談，把它填起來。這是換 session 或交接時掌握專案脈絡的入口。`);
+    console.log('  背景快照：guardian daemon start（電腦重開後要再執行一次）');
+    console.log(`  ${projectDoc} 還是空白模板。這是換 session 或交接時掌握專案脈絡的入口，先填它再開工。`);
+    console.log('  下一步：請 AI 執行 guardian playbook align，照著和你對談。');
+    return 0;
   }
   console.log('  背景快照：guardian daemon start（電腦重開後要再執行一次）');
   console.log('  下一步：請 AI 以 guardian start "<任務描述>" 開始任務。');

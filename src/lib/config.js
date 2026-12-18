@@ -24,6 +24,7 @@ const DEFAULTS = {
     '.guardian/config.json',
     '.guardian/messages.md',
     '.guardian/checks/',
+    '.guardian/playbooks/',
   ],
   build: { command: '', timeoutSec: 600 },
   // 每項：{ name, command, level: 'host' | 'manual', timeoutSec }
@@ -48,6 +49,13 @@ const DEFAULTS = {
   lab: { dir: 'lab/' },
   // 專案脈絡文件：install 沒有就建立；AI 更新它不需要宣告範圍；finish 要求 AI 表態是否需要更新。設成空字串停用
   projectDoc: 'PROJECT.md',
+  // 架構圖：給人看的 HTML，由 AI 照 arch-map playbook 產生與維護。status 會提醒缺少；設成空字串停用
+  archMap: 'docs/architecture.html',
+  // 隔離審查：finish 前由沒有參與開發的審查者（subagent 或新 session）檢查 smoke、Fallback、重複變數、雙來源與文件
+  audit: { enabled: true },
+  // Fallback 的全域開關。allowed=false（非正式階段）時，switches 列出的開關都必須是關的
+  // 每項：{ file: '開關所在的檔案', on: '符合這個正規表示式的那一行表示開啟' }
+  fallback: { allowed: false, switches: [] },
   // 靜態檢查會擋下新增的 .env、金鑰、憑證檔；確定不是機密的路徑由人列在 allow（樣式同宣告的範圍）
   secretFiles: { allow: [] },
   maxConsecutiveFailures: 3,

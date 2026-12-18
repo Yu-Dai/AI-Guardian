@@ -158,16 +158,16 @@
 
 <section id="overview">
   <h2>全貌</h2>
-  <p class="sub">一個任務從頭到尾，人只在三種時刻出現：安裝、AI 來問你或請你看結果、最後送出。其餘由 AI 照流程走，guardian 在每個關卡檢查，背景持續留快照。</p>
+  <p class="sub">一個任務從頭到尾，人只在三種時刻出現：安裝、AI 來問你或請你看結果、最後送出。其餘由 AI 照流程走，guardian 在每個關卡檢查，背景持續留快照。AI 不必背流程：每個指令的輸出都會告訴它下一步，需要時指名一份 playbook（<code>guardian playbook &lt;名稱&gt;</code>）。</p>
   <div class="panel scroll">
-    <svg class="flow" viewBox="0 0 1040 312" role="img" aria-label="任務流程：人安裝後，AI 依序執行 start、動工、check、commit、finish，最後由人送出。check 沒過會回到動工。guardian 在背景持續快照。">
+    <svg class="flow" viewBox="0 0 1174 312" role="img" aria-label="任務流程：人安裝後，AI 依序執行 start、動工、check、commit、audit、finish，最後由人送出。check 沒過會回到動工。audit 由隔離的審查者檢查。guardian 在背景持續快照。">
       <defs>
         <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
         <marker id="ahl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="head-loop" d="M0,0 L10,5 L0,10 z"/></marker>
       </defs>
 
-      <line class="lane" x1="0" y1="104" x2="1040" y2="104"/>
-      <line class="lane" x1="0" y1="212" x2="1040" y2="212"/>
+      <line class="lane" x1="0" y1="104" x2="1174" y2="104"/>
+      <line class="lane" x1="0" y1="212" x2="1174" y2="212"/>
       <text class="lane-label" x="8" y="62" style="fill: var(--human)">人</text>
       <text class="lane-label" x="8" y="154" style="fill: var(--ai)">AI</text>
       <text class="lane-label" x="8" y="248" style="fill: var(--guard)">guardian</text>
@@ -180,10 +180,10 @@
       <text class="note" x="297" y="55">回答：用最新版</text><text class="note" x="297" y="71">或目前版本？</text>
       <rect class="box b-note" x="506" y="34" width="118" height="48"/>
       <text class="note" x="565" y="55">聽取回報</text><text class="note" x="565" y="71">（連續 3 次沒過）</text>
-      <rect class="box b-note" x="774" y="34" width="118" height="48"/>
-      <text class="note" x="833" y="55">看結果、同意合併</text><text class="note" x="833" y="71">（要不要併入上游）</text>
-      <rect class="box b-human" x="908" y="34" width="118" height="48"/>
-      <text class="name" x="967" y="56">送出</text><text class="cmd" x="967" y="72">push / svn commit</text>
+      <rect class="box b-note" x="908" y="34" width="118" height="48"/>
+      <text class="note" x="967" y="55">看結果與審查發現</text><text class="note" x="967" y="71">同意合併</text>
+      <rect class="box b-human" x="1042" y="34" width="118" height="48"/>
+      <text class="name" x="1101" y="56">送出</text><text class="cmd" x="1101" y="72">push / svn commit</text>
 
       <!-- AI -->
       <rect class="box b-ai" x="238" y="126" width="118" height="48"/>
@@ -195,7 +195,9 @@
       <rect class="box b-ai" x="640" y="126" width="118" height="48"/>
       <text class="name" x="699" y="148">提交</text><text class="cmd" x="699" y="164">git commit</text>
       <rect class="box b-ai" x="774" y="126" width="118" height="48"/>
-      <text class="name" x="833" y="148">收尾</text><text class="cmd" x="833" y="164">guardian finish</text>
+      <text class="name" x="833" y="148">隔離審查</text><text class="cmd" x="833" y="164">guardian audit</text>
+      <rect class="box b-ai" x="908" y="126" width="118" height="48"/>
+      <text class="name" x="967" y="148">收尾</text><text class="cmd" x="967" y="164">guardian finish</text>
 
       <!-- 主線箭頭 -->
       <path class="arrow" d="M163,82 V150 H236" marker-end="url(#ah)"/>
@@ -203,27 +205,30 @@
       <path class="arrow" d="M490,150 H504" marker-end="url(#ah)"/>
       <path class="arrow" d="M624,150 H638" marker-end="url(#ah)"/>
       <path class="arrow" d="M758,150 H772" marker-end="url(#ah)"/>
-      <path class="arrow" d="M892,150 H967 V84" marker-end="url(#ah)"/>
+      <path class="arrow" d="M892,150 H906" marker-end="url(#ah)"/>
+      <path class="arrow" d="M1026,150 H1101 V84" marker-end="url(#ah)"/>
 
       <!-- 需要人回答 -->
       <line class="ask" x1="297" y1="82" x2="297" y2="126"/>
       <line class="ask" x1="565" y1="82" x2="565" y2="126"/>
-      <line class="ask" x1="833" y1="82" x2="833" y2="126"/>
+      <line class="ask" x1="967" y1="82" x2="967" y2="126"/>
 
       <!-- 沒過就回去改 -->
       <path class="loop" d="M565,174 C565,200 431,200 431,176" marker-end="url(#ahl)"/>
       <text class="loop-label" x="498" y="207">沒過：照訊息修正後重跑</text>
 
       <!-- guardian 背景 -->
-      <rect class="box b-guard" x="238" y="228" width="654" height="32"/>
-      <text class="name" x="565" y="249" style="font-size: 13px; font-weight: 600">背景快照：有變動就留一份，存在專案自己的 .git 裡</text>
+      <rect class="box b-guard" x="238" y="228" width="788" height="32"/>
+      <text class="name" x="632" y="249" style="font-size: 13px; font-weight: 600">背景快照：有變動就留一份，存在專案自己的 .git 裡</text>
       <text class="tick" x="163" y="249">第一份快照</text>
       <text class="tick" x="297" y="284">baseline</text>
       <text class="tick" x="565" y="284">檢查前快照</text>
       <text class="tick" x="565" y="300">通過才發戳記</text>
       <text class="tick" x="699" y="284">只比對戳記</text>
-      <text class="tick" x="833" y="284">任務日誌</text>
-      <text class="tick" x="833" y="300">最後一份快照</text>
+      <text class="tick" x="833" y="284">寫交接檔</text>
+      <text class="tick" x="833" y="300">驗審查收據</text>
+      <text class="tick" x="967" y="284">任務日誌</text>
+      <text class="tick" x="967" y="300">最後一份快照</text>
     </svg>
   </div>
   <div class="legend">
@@ -247,7 +252,7 @@
     <div class="layer gate">
       <div class="strength">關卡層　沒過就擋</div>
       <h3>四個關卡，每次擋下都給四段式訊息</h3>
-      <p><code>start</code>、<code>check</code>、<code>commit</code>、<code>finish</code>。訊息固定說明：哪裡沒過、為什麼有這條、下一步、禁止的捷徑。</p>
+      <p><code>start</code>、<code>check</code>、<code>commit</code>、<code>finish</code>（finish 另外要求一份隔離審查的結果）。訊息固定說明：哪裡沒過、為什麼有這條、下一步、禁止的捷徑。</p>
       <p class="then">AI 用 <code>--no-verify</code> 可以跳過 commit 那一關，但 finish 會逐筆抓出來。</p>
     </div>
     <div class="layer recover">
@@ -393,10 +398,33 @@
   </article>
 
   <article class="stage" id="s5">
-    <div class="stage-head"><span class="stage-num">階段 5</span><h3>收尾與交接</h3><code>guardian finish</code> → <code>guardian finish --approved</code><span class="who ai">AI</span></div>
+    <div class="stage-head"><span class="stage-num">階段 5</span><h3>隔離審查</h3><code>guardian audit</code><span class="who ai">AI</span></div>
     <div class="stage-body">
       <div class="col-do"><div class="col-title">做什麼</div><ul>
-        <li>確認工作目錄乾淨、每筆 commit 都有戳記、AI 填了完成摘要。</li>
+        <li>guardian 寫出交接檔（<code>.guardian/audit-brief.md</code>）：這次的變更、設定檔登記的 smoke 與 Fallback 開關、六個檢查項，以及一份備好格式的結果檔。</li>
+        <li>AI 開一個<b>沒有參與開發</b>的審查者（subagent；工具不支援就請你開新 session），只交給它一句話：讀交接檔照做。</li>
+        <li>審查者不看程式寫得好不好，只檢查六項：smoke test 是否過時、Fallback 是否確實關閉、類似用途的多個變數、雙來源、專案脈絡文件是否過時、只憑文件能不能接手。</li>
+        <li>每項填結論（通過／有問題／無法判斷）與證據，寫進 <code>.guardian/audit-result.md</code>。</li>
+      </ul></div>
+      <div class="col-block"><div class="col-title">什麼情況會擋下</div><ul>
+        <li><b>還沒 check 並 commit 就要審查</b> <span class="then">→ 先完成 check 與 commit。</span></li>
+        <li><b>finish 時沒有結果、或審查後內容又改過</b> <span class="then">→ 重跑 <code>guardian audit</code>。結果綁定內容的 tree hash，和戳記同一個道理。</span></li>
+        <li><b>有項目沒填結論或證據</b> <span class="then">→ 請審查者補完。</span></li>
+        <li><b>有「有問題」或「無法判斷」</b> <span class="then">→ AI 必須原樣給你看，由你決定修或接受；接受會記入任務日誌。</span></li>
+      </ul></div>
+      <div class="col-keep"><div class="col-title">界線</div><ul>
+        <li>guardian 只驗格式與 tree hash，不判斷審查內容的對錯，也無法證明審查真的是由另一個審查者做的。</li>
+        <li>交接內容由 guardian 產生而不是由開發的 AI 轉述，審查者才不會帶著開發者的結論進場。</li>
+        <li>實驗任務、腳本與分析模式不需要審查；設定檔的 <code>audit.enabled</code> 可關閉。</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <article class="stage" id="s6">
+    <div class="stage-head"><span class="stage-num">階段 6</span><h3>收尾與交接</h3><code>guardian finish</code> → <code>guardian finish --approved</code><span class="who ai">AI</span></div>
+    <div class="stage-body">
+      <div class="col-do"><div class="col-title">做什麼</div><ul>
+        <li>確認工作目錄乾淨、每筆 commit 都有戳記、AI 填了完成摘要、隔離審查的結果對得上現在的內容。</li>
         <li><b>展示關卡</b>：要併回主線時先擋下，AI 向你展示結果，你同意後 AI 才帶 <code>--approved</code> 完成合併。</li>
         <li>依設定收尾，三選一：併回目標分支（預設）、保留分支請人開 PR、保留分支交給人。</li>
         <li>寫任務日誌並提交。事實由 guardian 填，AI 只寫「做了什麼、為什麼、遺留問題、PROJECT.md 是否需要更新」。</li>
@@ -405,7 +433,7 @@
       </ul></div>
       <div class="col-block"><div class="col-title">什麼情況會擋下</div><ul>
         <li><b>有 commit 沒有戳記</b> <span class="then">→ 停手回報。</span></li>
-        <li><b>你還沒同意合併</b> <span class="then">→ AI 先展示：改了什麼、怎麼試、報告重點、還有什麼沒做。</span></li>
+        <li><b>你還沒同意合併</b> <span class="then">→ AI 先展示：改了什麼、怎麼試、報告重點、還有什麼沒做，以及隔離審查的結果。</span></li>
         <li><b>上游有新變更</b> <span class="then">→ AI 必須問你要不要併入，再帶 <code>--upstream=merge</code> 或 <code>skip</code>。併入後戳記失效，要重跑 check。</span></li>
         <li><b>合併衝突</b> <span class="then">→ 取消合併，列出衝突檔案與雙方改動，交給你。AI 不解衝突。</span></li>
         <li><b>本機 main 與遠端分歧</b> <span class="then">→ 停手交給你。</span></li>
@@ -415,13 +443,13 @@
         <li><code>.guardian/logs/&lt;任務&gt;.md</code>：進版控，一任務一檔</li>
         <li>主線上一筆合併 commit（併回模式）</li>
         <li>最後一份快照（保留 30 天）</li>
-        <li>宣告檔與報告檔刪除，任務狀態歸檔</li>
+        <li>宣告檔、報告檔與審查檔刪除，任務狀態歸檔；審查結果寫進任務日誌</li>
       </ul></div>
     </div>
   </article>
 
-  <article class="stage" id="s6">
-    <div class="stage-head"><span class="stage-num">階段 6</span><h3>送出</h3><code>git push</code> 或 <code>svn commit</code><span class="who human">人</span></div>
+  <article class="stage" id="s7">
+    <div class="stage-head"><span class="stage-num">階段 7</span><h3>送出</h3><code>git push</code> 或 <code>svn commit</code><span class="who human">人</span></div>
     <div class="stage-body">
       <div class="col-do"><div class="col-title">做什麼</div><ul>
         <li>送到團隊版控的動作一律由你執行。finish 結束時會印出該下的指令。</li>
@@ -588,10 +616,12 @@
       <tbody>
         <tr><td><code>AGENTS.md</code></td><td>規則本體。guardian 只維護其中一段有標記的區塊，其餘是團隊自己的內容</td><td>是</td></tr>
         <tr><td><code>CLAUDE.md</code>、<code>.cursor/rules/guardian.mdc</code> 等</td><td>所選 IDE 的指向檔，內容只是把 AGENTS.md 引進來</td><td>是</td></tr>
-        <tr><td><code>.guardian/config.json</code></td><td>專案設定：模式、IDE、編譯指令、smoke 項目、AI review、收尾方式、保護路徑、保留天數</td><td>是</td></tr>
+        <tr><td><code>.guardian/config.json</code></td><td>專案設定：模式、IDE、編譯指令、smoke 項目、AI review、隔離審查、Fallback 開關、架構圖位置、收尾方式、保護路徑、保留天數</td><td>是</td></tr>
         <tr><td><code>.guardian/logs/&lt;任務&gt;.md</code></td><td>任務日誌，一任務一檔，多人不會衝突</td><td>是</td></tr>
         <tr><td><code>.guardian/current-task.md</code></td><td>進行中的宣告檔</td><td>否</td></tr>
         <tr><td><code>.guardian/report.md</code></td><td>最近一次 check 的報告</td><td>否</td></tr>
+        <tr><td><code>.guardian/audit-brief.md</code>、<code>audit-result.md</code></td><td>隔離審查的交接檔與結果檔，finish 後刪除，結果另存進任務日誌</td><td>否</td></tr>
+        <tr><td><code>.guardian/playbooks/</code></td><td>專案覆寫的 playbook（沒有就用工具內建的）。受保護，由人 trust</td><td>是</td></tr>
         <tr><td><code>.git/guardian/</code></td><td>任務狀態、戳記、稽核紀錄、保護內容的 hash、編譯與 smoke 輸出</td><td>否，且不會出現在任何 diff</td></tr>
         <tr><td><code>.git</code> 的 <code>refs/guardian/</code></td><td>baseline 與所有快照</td><td>否，不在分支上、不會被 push</td></tr>
         <tr><td><code>~/.ai-guardian/worktrees/</code></td><td>平行作業的 worktree</td><td>專案目錄外</td></tr>

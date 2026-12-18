@@ -7,7 +7,7 @@ const path = require('path');
 const http = require('http');
 const {
   tempDir, guardian, guardianAsync, git, write, read, exists,
-  installedRepo, fillDeclaration, fillSummary, setConfig,
+  installedRepo, fillDeclaration, fillSummary, fillAudit, setConfig, AUDIT_RESULT,
 } = require('./helpers');
 
 function commitAll(dir, message = 'work') {
@@ -811,4 +811,184 @@ test('實驗在 worktree：主目錄用 --from-lab=<名稱> 帶內容過來，�
   assert.equal(discard.code, 0, discard.all);
   assert.ok(!fs.existsSync(wt), '丟掉實驗後 worktree 應移除');
   assert.equal(git(dir, 'branch', '--list', 'lab/*').out, '');
+});
+
+test('playbook：列出全部、印出內容、專案可以整份覆寫', () => {
+  const dir = installedRepo();
+  const list = guardian(dir, 'playbook');
+  assert.equal(list.code, 0);
+  for (const name of ['align', 'debug-system', 'arch-map', 'lab', 'project-doc', 'audit']) assert.match(list.out, new RegExp(name));
+
+  assert.match(guardian(dir, 'playbook', 'align').out, /User Journey/);
+  const unknown = guardian(dir, 'playbook', 'nope');
+  assert.equal(unknown.code, 2);
+  assert.match(unknown.all, /可用的名稱/);
+
+  write(dir, '.guardian/playbooks/align.md', '# Playbook：我們團隊的對談方式\n\n先問預算。\n');
+  assert.match(guardian(dir, 'playbook', 'align').out, /先問預算/);
+  assert.match(guardian(dir, 'playbook').out, /專案覆寫/);
+  // 覆寫檔是保護路徑：AI 自己放進去會被發現
+  assert.ok(JSON.parse(guardian(dir, 'status', '--json').out).protectedIssues.some(i => i.file === '.guardian/playbooks/align.md'));
+});
+
+test('隔離審查：commit 後才能 audit；finish 要求結果對得上內容且六項填完；結果寫進任務日誌', () => {
+  const dir = installedRepo(undefined, { audit: true });
+  guardian(dir, 'start', 'audit flow');
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+
+  const early = guardian(dir, 'audit');
+  assert.equal(early.code, 1);
+  assert.match(early.all, /還不能開始隔離審查/);
+
+  const checked = guardian(dir, 'check');
+  assert.match(checked.out, /guardian audit/, 'check 通過後要指出下一步');
+  commitAll(dir);
+  fillSummary(dir);
+
+  const missing = guardian(dir, 'finish');
+  assert.equal(missing.code, 1);
+  assert.match(missing.all, /還沒有審查結果/);
+
+  const audit = guardian(dir, 'audit');
+  assert.equal(audit.code, 0, audit.all);
+  assert.match(audit.out, /讀 \.guardian\/audit-brief\.md，照裡面的指示完成審查/);
+  const brief = read(dir, '.guardian/audit-brief.md');
+  assert.match(brief, /你是審查者/, '交接檔帶著 audit playbook');
+  assert.match(brief, /src\/a\.c/);
+  assert.match(brief, /git diff [0-9a-f]+\.\.HEAD/);
+  assert.equal(git(dir, 'status', '--porcelain').out, '', '交接檔與結果檔不會弄髒工作區');
+
+  const empty = guardian(dir, 'finish');
+  assert.equal(empty.code, 1);
+  assert.match(empty.all, /沒有填完/);
+
+  fillAudit(dir, {}, { skip: ['handoff'] });
+  const partial = guardian(dir, 'finish');
+  assert.equal(partial.code, 1);
+  assert.match(partial.all, /handoff/);
+  assert.doesNotMatch(partial.all, /- smoke/);
+
+  fillAudit(dir);
+  const done = guardian(dir, 'finish');
+  assert.equal(done.code, 0, done.all);
+  const log = read(dir, `.guardian/logs/${fs.readdirSync(path.join(dir, '.guardian', 'logs'))[0]}`);
+  assert.match(log, /### 隔離審查/);
+  assert.match(log, /dual-source（雙來源）：通過/);
+  assert.equal(exists(dir, AUDIT_RESULT), false, 'finish 後清掉審查檔');
+});
+
+test('隔離審查：審查後再改內容，結果失效；有問題的項目要使用者同意才能繼續', () => {
+  const dir = installedRepo(undefined, { audit: true });
+  guardian(dir, 'start', 'audit findings');
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+  guardian(dir, 'check');
+  commitAll(dir);
+  fillSummary(dir);
+  guardian(dir, 'audit');
+  fillAudit(dir);
+
+  write(dir, 'src/a.c', 'int a(void) { return 3; }\n');
+  guardian(dir, 'check');
+  commitAll(dir, 'more');
+  const stale = guardian(dir, 'finish');
+  assert.equal(stale.code, 1);
+  assert.match(stale.all, /原本的結果已經失效/);
+
+  guardian(dir, 'audit');
+  fillAudit(dir, { smoke: '有問題', handoff: '無法判斷' });
+  const flagged = guardian(dir, 'finish');
+  assert.equal(flagged.code, 1);
+  assert.match(flagged.all, /需要使用者決定/);
+  assert.match(flagged.all, /smoke/);
+  assert.match(flagged.all, /handoff/);
+
+  const done = guardian(dir, 'finish', '--approved');
+  assert.equal(done.code, 0, done.all);
+  const log = read(dir, `.guardian/logs/${fs.readdirSync(path.join(dir, '.guardian', 'logs'))[0]}`);
+  assert.match(log, /隔離審查有 2 項需要注意（smoke、handoff），使用者看過後同意繼續/);
+  assert.match(log, /smoke（Smoke Test 有沒有過時）：有問題/);
+});
+
+test('隔離審查：展示關卡會帶出審查結果；實驗任務與腳本模式不需要審查', () => {
+  const dir = installedRepo(undefined, { audit: true, approval: true });
+  guardian(dir, 'start', 'audit with approval');
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+  guardian(dir, 'check');
+  commitAll(dir);
+  fillSummary(dir);
+  guardian(dir, 'audit');
+  fillAudit(dir);
+  const shown = guardian(dir, 'finish');
+  assert.equal(shown.code, 1);
+  assert.match(shown.all, /要先讓使用者看過結果/);
+  assert.match(shown.all, /fallback（Fallback 有沒有確實關閉）：通過/);
+  assert.equal(guardian(dir, 'finish', '--approved').code, 0);
+
+  guardian(dir, 'start', '--lab', 'try');
+  const lab = guardian(dir, 'audit');
+  assert.equal(lab.code, 0);
+  assert.match(lab.out, /不需要隔離審查/);
+});
+
+test('Fallback 開關：非正式階段開著就擋，關掉後放行', () => {
+  const dir = installedRepo({ 'src/a.c': 'int a(void) { return 1; }\n', 'src/flags.h': '#define ENABLE_FALLBACK 0\n' });
+  setConfig(dir, c => { c.fallback = { allowed: false, switches: [{ file: 'src/flags.h', on: 'ENABLE_FALLBACK\\s+1' }] }; });
+  guardian(dir, 'start', 'fallback');
+  fillDeclaration(dir, { modify: ['src/a.c', 'src/flags.h'] });
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+  assert.equal(guardian(dir, 'check').code, 0, '開關是關的：通過');
+
+  write(dir, 'src/flags.h', '#define ENABLE_FALLBACK 1\n');
+  const on = guardian(dir, 'check');
+  assert.equal(on.code, 1);
+  assert.match(on.all, /src\/flags\.h:1 \[fallback-switch\]/);
+  assert.match(on.all, /Fallback 開關請關掉/);
+
+  write(dir, 'src/flags.h', '#define ENABLE_FALLBACK 0\n');
+  assert.equal(guardian(dir, 'check').code, 0);
+});
+
+test('Fallback 開關：正式階段（allowed）不檢查；登記的開關檔不存在時要求更新設定', () => {
+  const allowed = installedRepo({ 'src/a.c': 'int a(void) { return 1; }\n', 'src/flags.h': '#define ENABLE_FALLBACK 1\n' });
+  setConfig(allowed, c => { c.fallback = { allowed: true, switches: [{ file: 'src/flags.h', on: 'ENABLE_FALLBACK\\s+1' }] }; });
+  guardian(allowed, 'start', 'formal');
+  fillDeclaration(allowed, { modify: ['src/a.c'] });
+  write(allowed, 'src/a.c', 'int a(void) { return 2; }\n');
+  assert.equal(guardian(allowed, 'check').code, 0);
+
+  const stale = installedRepo();
+  setConfig(stale, c => { c.fallback = { allowed: false, switches: [{ file: 'src/gone.h', on: 'X' }] }; });
+  guardian(stale, 'start', 'stale');
+  fillDeclaration(stale, { modify: ['src/a.c'] });
+  write(stale, 'src/a.c', 'int a(void) { return 2; }\n');
+  const res = guardian(stale, 'check');
+  assert.equal(res.code, 1);
+  assert.match(res.all, /開關檔不存在/);
+});
+
+test('引導：install、start、status 依專案起步的進度指出下一步', () => {
+  const dir = tempDir('fresh');
+  const install = guardian(dir, 'install', '--ides=kilo');
+  assert.match(install.out, /guardian playbook align/);
+
+  const status = guardian(dir, 'status').out;
+  assert.match(status, /guardian playbook align/);
+  assert.match(status, /guardian playbook arch-map/);
+  assert.match(status, /guardian playbook debug-system/);
+  const json = JSON.parse(guardian(dir, 'status', '--json').out);
+  assert.equal(json.smokeMissing, true);
+  assert.equal(json.archMapMissing, 'docs/architecture.html');
+
+  assert.match(guardian(dir, 'start', 'first').out, /還是空白模板/);
+
+  const filled = installedRepo({ 'src/a.c': 'int a(void) { return 1; }\n', 'PROJECT.md': '# 我的專案\n', 'docs/architecture.html': '<html></html>\n' });
+  const start = guardian(filled, 'start', 'second').out;
+  assert.match(start, /讀 PROJECT\.md 與 docs\/architecture\.html/);
+  assert.match(guardian(filled, 'status').out, /^(?![\s\S]*arch-map)/);
+
+  const lab = installedRepo();
+  assert.match(guardian(lab, 'start', '--lab', 'try').out, /guardian playbook lab/);
 });

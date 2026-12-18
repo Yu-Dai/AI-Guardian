@@ -3,10 +3,11 @@
 /** status：專案現況；sync：SVN 專案把使用者 svn update 後的變更記成一筆同步 commit。 */
 
 const path = require('path');
+const fs = require('fs');
 const { spawnSync } = require('child_process');
 const git = require('../lib/git');
 const { requireRepo } = require('../lib/repo');
-const { loadConfig } = require('../lib/config');
+const { loadConfig, MODE_DEV } = require('../lib/config');
 const { Blocked } = require('../lib/messages');
 const { readTask, findStamp, audit } = require('../lib/state');
 const { verifyManifest } = require('../lib/protect');
@@ -40,6 +41,9 @@ function collectStatus(repo, config) {
       .filter(e => e.managed && !e.missing && e.idleDays >= config.worktree.idleDays)
       .map(e => ({ name: e.name, idleDays: e.idleDays, task: e.task ? e.task.description : null, dirty: e.dirty })),
     daemon: daemon.running(repo),
+    // 專案起步時該有、但工具無法強制的東西；缺了只提醒
+    smokeMissing: config.mode === MODE_DEV && !(config.smoke || []).length,
+    archMapMissing: config.archMap && !fs.existsSync(path.join(repo.root, config.archMap)) ? config.archMap : null,
     projectDoc: config.projectDoc ? { file: config.projectDoc, state: projectDocState(repo.root, config.projectDoc) } : null,
   };
 }
@@ -68,10 +72,16 @@ function runStatus(cwd, { flags }) {
   console.log(`  最近快照：${status.lastSnapshot ? `${status.lastSnapshot.at}（${status.lastSnapshot.label}）` : '（無）'}`);
   console.log(`  背景快照：${status.daemon ? `執行中（pid ${status.daemon.pid}）` : '沒有在執行（guardian daemon start）'}`);
   if (status.projectDoc && status.projectDoc.state === STATE_UNFILLED) {
-    console.log(`  [提醒] ${status.projectDoc.file} 還是空白模板：請 AI 讀過專案後和你對談填寫。`);
+    console.log(`  [提醒] ${status.projectDoc.file} 還是空白模板：請 AI 執行 guardian playbook align，和你對談後填寫。`);
   }
   if (status.projectDoc && status.projectDoc.state === STATE_MISSING) {
     console.log(`  [提醒] 找不到 ${status.projectDoc.file}：執行 guardian install 可重新建立模板。`);
+  }
+  if (status.archMapMissing) {
+    console.log(`  [提醒] 還沒有架構圖（${status.archMapMissing}）：請 AI 執行 guardian playbook arch-map。`);
+  }
+  if (status.smokeMissing) {
+    console.log('  [提醒] 沒有設定 smoke test，check 的第 5 關會略過：請 AI 執行 guardian playbook debug-system 後，由你填進設定檔。');
   }
   for (const w of status.idleWorktrees) {
     console.log(`  [提醒] worktree「${w.name}」已閒置 ${w.idleDays} 天，還有工作內容（${w.task ? `任務：${w.task}` : `${w.dirty} 個未 commit 的檔案`}），請決定去留。`);

@@ -57,9 +57,10 @@ function exists(dir, file) {
 
 /**
  * 已有一筆 commit 的 git 專案，並完成 guardian install。
- * 預設關掉展示關卡（finish 不必帶 --approved），讓其他測試專注在各自要驗的事；要測展示關卡時傳 approval: true。
+ * 預設關掉展示關卡（finish 不必帶 --approved）與隔離審查，讓其他測試專注在各自要驗的事；
+ * 要測它們時傳 approval: true、audit: true。
  */
-function installedRepo(files = { 'src/a.c': 'int a(void) { return 1; }\n', 'src/b.c': 'int b(void) { return 2; }\n' }, { approval = false, ides = 'kilo,claude' } = {}) {
+function installedRepo(files = { 'src/a.c': 'int a(void) { return 1; }\n', 'src/b.c': 'int b(void) { return 2; }\n' }, { approval = false, audit = false, ides = 'kilo,claude' } = {}) {
   const dir = tempDir();
   git(dir, 'init', '--quiet');
   git(dir, 'symbolic-ref', 'HEAD', 'refs/heads/main');
@@ -67,7 +68,10 @@ function installedRepo(files = { 'src/a.c': 'int a(void) { return 1; }\n', 'src/
   git(dir, 'config', 'user.email', 'tester@example.com');
   git(dir, 'config', 'core.autocrlf', 'false');
   for (const [file, content] of Object.entries(files)) write(dir, file, content);
-  if (!approval) write(dir, '.guardian/config.json', JSON.stringify({ finish: { mode: 'merge', requireApproval: false } }, null, 2) + '\n');
+  const preset = {};
+  if (!approval) preset.finish = { mode: 'merge', requireApproval: false };
+  if (!audit) preset.audit = { enabled: false };
+  if (Object.keys(preset).length) write(dir, '.guardian/config.json', JSON.stringify(preset, null, 2) + '\n');
   git(dir, 'add', '-A');
   git(dir, 'commit', '--quiet', '-m', 'init');
   const res = guardian(dir, 'install', `--ides=${ides}`);
@@ -106,6 +110,22 @@ function fillSummary(dir) {
   write(dir, DECLARATION, text);
 }
 
+const AUDIT_RESULT = '.guardian/audit-result.md';
+
+/** 扮演審查者：把結果檔每一項填上結論與證據。verdicts 可指定個別項目的結論，其餘為「通過」。 */
+function fillAudit(dir, verdicts = {}, { skip = [] } = {}) {
+  let id = null;
+  const lines = read(dir, AUDIT_RESULT).split('\n').map(line => {
+    const section = line.match(/^##\s+([\w-]+)/);
+    if (section) id = section[1];
+    if (!id || skip.includes(id)) return line;
+    if (line.startsWith('結論：')) return `結論：${verdicts[id] || '通過'}`;
+    if (line.startsWith('證據：')) return '證據：src/a.c:1';
+    return line;
+  });
+  write(dir, AUDIT_RESULT, lines.join('\n'));
+}
+
 function setConfig(dir, mutate) {
   const file = path.join(dir, '.guardian', 'config.json');
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -118,5 +138,5 @@ function setConfig(dir, mutate) {
 
 module.exports = {
   tempDir, guardian, guardianAsync, git, write, read, exists,
-  installedRepo, fillDeclaration, fillSummary, setConfig, DECLARATION,
+  installedRepo, fillDeclaration, fillSummary, fillAudit, setConfig, DECLARATION, AUDIT_RESULT,
 };

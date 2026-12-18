@@ -10,7 +10,8 @@
   "files": [
     "bin",
     "src",
-    "templates"
+    "templates",
+    "SKILL.md"
   ],
   "engines": {
     "node": ">=18"

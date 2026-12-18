@@ -14,6 +14,7 @@ const { parseDeclaration, SCOPE_KINDS, SCOPE_LABELS } = require('../lib/declarat
 const { writeConflictReport, changeLines } = require('../lib/report');
 const { takeSnapshot } = require('../lib/snapshot');
 const lab = require('../lib/lab');
+const review = require('../lib/audit');
 const { writeText, nowIso, toPosix, removeIfExists } = require('../lib/util');
 
 const FINISH_MERGE = 'merge';
@@ -66,6 +67,29 @@ function readSummary(repo, config) {
     throw new Blocked('finish-summary-missing', { detail: missing.map(m => `- ${m.label}`).join('\n') });
   }
   return parsed;
+}
+
+/**
+ * 隔離審查的收據：結果檔要存在、對得上現在的內容、六項都有結論與證據。
+ * guardian 不判斷審查內容的對錯；有「有問題」或「無法判斷」時交給使用者決定。
+ * @returns {ReturnType<typeof review.readResult> | null} 這個任務不需要審查時回傳 null
+ */
+function assertAudited(repo, config, approved) {
+  if (config.mode !== MODE_DEV || !config.audit.enabled) return null;
+  const result = review.readResult(repo);
+  const tree = git.treeOf(repo, 'HEAD');
+  if (!result || result.tree !== tree) {
+    throw new Blocked('finish-audit-missing', {
+      detail: result ? '審查之後內容又改過，原本的結果已經失效。' : '還沒有審查結果。',
+    });
+  }
+  if (result.incomplete.length) {
+    throw new Blocked('finish-audit-incomplete', { detail: review.describeItems(result.incomplete) });
+  }
+  if (result.flagged.length && !approved) {
+    throw new Blocked('finish-audit-findings', { detail: review.describeItems(result.flagged) });
+  }
+  return result;
 }
 
 function conflictAndAbort(repo, action) {
@@ -194,7 +218,7 @@ function removeOwnWorktree(repo) {
   return { name: info.name, mainDir, ...result };
 }
 
-function buildLog(repo, config, task, parsed, outcome) {
+function buildLog(repo, config, task, parsed, outcome, audited) {
   const finishedAt = nowIso();
   const changes = git.diffTrees(repo, task.baseCommit, 'HEAD');
   const lastCheck = (task.checks || []).slice(-1)[0];
@@ -257,6 +281,10 @@ function buildLog(repo, config, task, parsed, outcome) {
       ...degraded.map(d => `${d.at}　AI review 降級：${d.error}`),
     ]),
     '',
+    '### 隔離審查',
+    '',
+    audited ? review.describeItems(audited.items) : '（這個任務沒有做隔離審查）',
+    '',
     '## AI 填寫',
     '',
     '### 入口',
@@ -289,9 +317,9 @@ function buildLog(repo, config, task, parsed, outcome) {
 }
 
 /** 日誌是 guardian 自己產生的檔案，由 guardian 直接提交（不經關卡，並記入稽核）。 */
-function commitLog(repo, config, task, parsed, outcome) {
+function commitLog(repo, config, task, parsed, outcome, audited) {
   const relative = toPosix(path.join('.guardian', 'logs', `${task.id}.md`));
-  writeText(path.join(repo.root, relative), buildLog(repo, config, task, parsed, outcome));
+  writeText(path.join(repo.root, relative), buildLog(repo, config, task, parsed, outcome, audited));
   git.git(['add', '-f', '--', relative], { cwd: repo.root });
   git.git(['commit', '--no-verify', '--quiet', '-m', `guardian: 任務日誌 ${task.id}`, '--', relative], {
     cwd: repo.root,
@@ -344,9 +372,23 @@ function runFinish(cwd, { flags }) {
     return EXIT_NEEDS_RECHECK;
   }
 
+  const audited = assertAudited(repo, config, Boolean(flags.approved));
+  if (audited && audited.flagged.length && !task.decisions.some(d => d.topic === 'audit-findings')) {
+    task.decisions.push({
+      at: nowIso(), topic: 'audit-findings',
+      note: `隔離審查有 ${audited.flagged.length} 項需要注意（${audited.flagged.map(i => i.id).join('、')}），使用者看過後同意繼續`,
+    });
+    writeTask(repo, task);
+  }
+
   // 展示關卡：併回主線前，使用者要先看過結果。只有「會合併」的收尾方式需要，保留分支的本來就是交給人看
   if (task.returnTo && config.finish.mode === FINISH_MERGE && config.finish.requireApproval) {
-    if (!flags.approved) throw new Blocked('finish-approval', { target: task.returnTo });
+    if (!flags.approved) {
+      throw new Blocked('finish-approval', {
+        target: task.returnTo,
+        audit: audited ? review.describeItems(audited.items) : '（這個任務沒有做隔離審查）',
+      });
+    }
     if (!task.decisions.some(d => d.topic === 'approval')) {
       task.decisions.push({ at: nowIso(), topic: 'approval', note: `使用者看過結果，同意併回 ${task.returnTo}` });
       writeTask(repo, task);
@@ -368,7 +410,7 @@ function runFinish(cwd, { flags }) {
     outcome = `保留任務分支 ${task.branch} 交給人`;
   }
 
-  const logFile = commitLog(landed, config, task, parsed, outcome);
+  const logFile = commitLog(landed, config, task, parsed, outcome, audited);
   const merged = Boolean(task.returnTo) && config.finish.mode === FINISH_MERGE;
   const todo = config.vcs === 'svn' ? svnTodo(landed, task) : null;
   const snap = takeSnapshot(repo, { label: `finish ${task.id}`, force: true });
@@ -376,6 +418,8 @@ function runFinish(cwd, { flags }) {
   archiveTask(repo, { ...task, finishedAt: nowIso(), outcome });
   removeIfExists(repo.declarationPath);
   removeIfExists(repo.reportPath);
+  removeIfExists(repo.auditBriefPath);
+  removeIfExists(repo.auditResultPath);
 
   const removed = removeOwnWorktree(repo);
   if (merged) {
