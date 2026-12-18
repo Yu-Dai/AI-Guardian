@@ -5,9 +5,10 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const { spawnSync } = require('child_process');
 const {
   tempDir, guardian, guardianAsync, git, write, read, exists,
-  installedRepo, fillDeclaration, fillSummary, fillAudit, setConfig, AUDIT_RESULT,
+  installedRepo, fillDeclaration, fillSummary, fillAudit, setConfig, AUDIT_RESULT, DECLARATION,
 } = require('./helpers');
 
 function commitAll(dir, message = 'work') {
@@ -420,7 +421,7 @@ test('腳本與分析模式：只跑前三關，commit 不需要戳記', () => {
   guardian(dir, 'install', '--mode=script');
   git(dir, 'config', 'user.name', 'tester');
   git(dir, 'config', 'user.email', 'tester@example.com');
-  guardian(dir, 'start', 'analysis');
+  guardian(dir, 'start', 'analysis', '--align=skip');
   fillDeclaration(dir, { modify: ['run.py'] });
   write(dir, 'run.py', 'print(2)\n');
   assert.equal(commitAll(dir).code, 0, '腳本模式沒有 commit 關卡');
@@ -842,7 +843,7 @@ test('隔離審查：commit 後才能 audit；finish 要求結果對得上內容
   assert.match(early.all, /還不能開始隔離審查/);
 
   const checked = guardian(dir, 'check');
-  assert.match(checked.out, /guardian audit/, 'check 通過後要指出下一步');
+  assert.match(checked.out, /guardian\.js audit/, 'check 通過後要指出下一步');
   commitAll(dir);
   fillSummary(dir);
 
@@ -972,17 +973,27 @@ test('Fallback 開關：正式階段（allowed）不檢查；登記的開關檔�
 test('引導：install、start、status 依專案起步的進度指出下一步', () => {
   const dir = tempDir('fresh');
   const install = guardian(dir, 'install', '--ides=kilo');
-  assert.match(install.out, /guardian playbook align/);
+  assert.match(install.out, /第一次開任務時會先問你/);
+  assert.match(install.out, /不必再安裝/);
 
   const status = guardian(dir, 'status').out;
-  assert.match(status, /guardian playbook align/);
-  assert.match(status, /guardian playbook arch-map/);
-  assert.match(status, /guardian playbook debug-system/);
+  assert.match(status, /guardian\.js playbook align/);
+  assert.match(status, /guardian\.js playbook arch-map/);
+  assert.match(status, /guardian\.js playbook debug-system/);
   const json = JSON.parse(guardian(dir, 'status', '--json').out);
   assert.equal(json.smokeMissing, true);
   assert.equal(json.archMapMissing, 'docs/architecture.html');
 
-  assert.match(guardian(dir, 'start', 'first').out, /還是空白模板/);
+  // 脈絡文件空白：第一次開一般任務擋下來，要 AI 問使用者；回答過就不再問
+  const asked = guardian(dir, 'start', 'first');
+  assert.equal(asked.code, 1);
+  assert.match(asked.all, /向使用者提問/);
+  assert.match(asked.all, /guardian\.js start "first" --align=skip/);
+  assert.equal(git(dir, 'branch', '--show-current').out, 'main', '擋下時不可建立任務分支');
+  const skipped = guardian(dir, 'start', 'first', '--align=skip');
+  assert.equal(skipped.code, 0, skipped.all);
+  assert.match(skipped.out, /使用者決定先不對齊/);
+  assert.ok(exists(dir, '.git/guardian/align.json'), '回答要記下來，同一份工作目錄只問一次');
 
   const filled = installedRepo({ 'src/a.c': 'int a(void) { return 1; }\n', 'PROJECT.md': '# 我的專案\n', 'docs/architecture.html': '<html></html>\n' });
   const start = guardian(filled, 'start', 'second').out;
@@ -990,7 +1001,9 @@ test('引導：install、start、status 依專案起步的進度指出下一步'
   assert.match(guardian(filled, 'status').out, /^(?![\s\S]*arch-map)/);
 
   const lab = installedRepo();
-  assert.match(guardian(lab, 'start', '--lab', 'try').out, /guardian playbook lab/);
+  assert.match(guardian(lab, 'start', '--lab', 'try').out, /guardian\.js playbook lab/);
+  const freshLab = installedRepo(undefined, { align: true });
+  assert.equal(guardian(freshLab, 'start', '--lab', 'try').code, 0, '實驗屬於對齊階段，不必先問');
 });
 
 test('隔離審查：結果檔寫得不工整也讀得懂（結論寫在標題、粗體、清單、多行證據）', () => {
@@ -1008,4 +1021,108 @@ test('隔離審查：結果檔寫得不工整也讀得懂（結論寫在標題�
   assert.deepEqual(parsed.flagged.map(i => i.id), ['fallback']);
   // 不是三個詞之一、或整項沒寫，都算沒填完
   assert.deepEqual(parsed.incomplete.map(i => i.id), ['duplicate-vars', 'dual-source', 'project-doc', 'handoff']);
+});
+
+test('開始前還沒提交的變更：算進任務、預填範圍並提醒；保護檔案的變更先擋下', () => {
+  const dir = installedRepo();
+  write(dir, 'src/b.c', 'int b(void) { return 20; }\n');
+  write(dir, 'src/new.c', 'int n(void) { return 0; }\n');
+  const start = guardian(dir, 'start', 'tweak a');
+  assert.equal(start.code, 0, start.all);
+  assert.match(start.out, /還沒提交的變更，已算進這個任務/);
+  assert.match(start.out, /修改 src\/b\.c/);
+  assert.match(start.out, /新增 src\/new\.c/);
+  assert.match(start.out, /停下來問使用者/);
+  const declaration = read(dir, DECLARATION);
+  assert.match(declaration, /- src\/b\.c/);
+  assert.match(declaration, /- src\/new\.c/);
+
+  // 比對基準是開始時的 commit：把預填的範圍拿掉，這些變更就會被範圍比對抓到
+  write(dir, DECLARATION, declaration.replace('- src/b.c', '- src/a.c').replace('- src/new.c', '- 無'));
+  fillDeclaration(dir);
+  const check = guardian(dir, 'check');
+  assert.equal(check.code, 1);
+  assert.match(check.all, /src\/b\.c/);
+  assert.match(check.all, /src\/new\.c/);
+
+  // 復原用的 baseline 仍是開始當下的工作區
+  write(dir, 'src/b.c', 'broken\n');
+  assert.equal(guardian(dir, 'restore', 'baseline').code, 0);
+  assert.match(read(dir, 'src/b.c'), /return 20/);
+
+  const locked = installedRepo();
+  const config = JSON.parse(read(locked, '.guardian/config.json'));
+  config.audit = { enabled: true };
+  write(locked, '.guardian/config.json', JSON.stringify(config, null, 2) + '\n');
+  const blocked = guardian(locked, 'start', 'x');
+  assert.equal(blocked.code, 1);
+  assert.match(blocked.all, /保護檔案變更/);
+  assert.match(blocked.all, /\.guardian\/config\.json/);
+  assert.equal(git(locked, 'branch', '--show-current').out, 'main');
+});
+
+test('工具跟著版控走：clone 下來不必安裝，本機設定自動補上，指令用專案內的寫法', () => {
+  const origin = installedRepo();
+  assert.ok(exists(origin, '.guardian/tool/bin/guardian.js'));
+  assert.equal(git(origin, 'status', '--porcelain').out, '', '工具複本要由 install 提交');
+  const agents = read(origin, 'AGENTS.md');
+  assert.match(agents, /`node \.guardian\/tool\/bin\/guardian\.js start "<任務描述>"`/);
+  assert.doesNotMatch(agents, /`guardian (start|check|finish)/);
+  assert.doesNotMatch(read(origin, '.git/hooks/pre-commit'), new RegExp(origin.replace(/[\\/]/g, '.')), 'hook 不可寫死絕對路徑');
+
+  const clone = tempDir('clone');
+  assert.equal(git(clone, 'clone', '--quiet', origin, '.').code, 0);
+  git(clone, 'config', 'user.name', 'mate');
+  git(clone, 'config', 'user.email', 'mate@example.com');
+  assert.ok(!exists(clone, '.git/hooks/pre-commit'));
+
+  // 同仁的 AI 照 AGENTS.md 執行專案內的那一份
+  const projectBin = path.join(clone, '.guardian', 'tool', 'bin', 'guardian.js');
+  const run = (...args) => spawnSync(process.execPath, [projectBin, ...args], { cwd: clone, encoding: 'utf8' });
+  const start = run('start', 'mate task', '--align=skip');
+  assert.equal(start.status, 0, start.stdout + start.stderr);
+  assert.match(start.stderr, /已補上本機設定/);
+  assert.match(start.stdout, /node \.guardian\/tool\/bin\/guardian\.js check/);
+  assert.ok(exists(clone, '.git/hooks/pre-commit'));
+  assert.match(read(clone, '.git/info/exclude'), /current-task\.md/);
+  assert.doesNotMatch(run('status').stderr, /已補上本機設定/, '補過就不再提');
+
+  // 沒過 check 的 commit 會被補上的 hook 擋下；走完流程就能提交
+  write(clone, 'src/a.c', 'int a(void) { return 5; }\n');
+  assert.notEqual(commitAll(clone).code, 0);
+  fillDeclaration(clone, { modify: ['src/a.c'] });
+  const check = run('check');
+  assert.equal(check.status, 0, check.stdout + check.stderr);
+  assert.equal(commitAll(clone).code, 0);
+  assert.match(read(clone, '.guardian/report.md'), /^(?![\s\S]*(?<![\w./-])guardian check)/, '報告裡的指令也用專案內的寫法');
+
+  // 動到工具複本：任務內改會被保護路徑擋下
+  fs.appendFileSync(path.join(clone, '.guardian/tool/src/cli.js'), '\n// tampered\n');
+  const tampered = run('check');
+  assert.equal(tampered.status, 1);
+  assert.match(tampered.stderr, /\.guardian\/tool\/src\/cli\.js/);
+});
+
+test('升級：重跑 install 把專案內的工具複本換成新的並提交', () => {
+  const dir = installedRepo();
+  fs.appendFileSync(path.join(dir, '.guardian/tool/src/cli.js'), '\n// old version\n');
+  write(dir, '.guardian/tool/src/obsolete.js', '// removed in new version\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '--quiet', '--no-verify', '-m', 'pretend old tool');
+  const upgraded = guardian(dir, 'install');
+  assert.equal(upgraded.code, 0, upgraded.all);
+  assert.match(upgraded.out, /更新專案內的工具複本/);
+  assert.ok(!exists(dir, '.guardian/tool/src/obsolete.js'));
+  assert.equal(read(dir, '.guardian/tool/src/cli.js'), fs.readFileSync(path.join(__dirname, '..', 'src', 'cli.js'), 'utf8'));
+  assert.equal(git(dir, 'status', '--porcelain').out, '');
+  assert.equal(JSON.parse(guardian(dir, 'status', '--json').out).protectedIssues.length, 0);
+  assert.match(guardian(dir, 'install').out, /沒有需要補的項目/);
+});
+
+test('指令寫法的轉換涵蓋 CLI 的每一個指令', () => {
+  const invoke = require('../src/lib/invoke');
+  assert.deepEqual([...invoke.COMMANDS].sort(), [...require('../src/cli').COMMAND_NAMES].sort());
+  assert.equal(invoke.toProjectForm('執行 guardian check，再 `guardian finish --approved`'), '執行 node .guardian/tool/bin/guardian.js check，再 `node .guardian/tool/bin/guardian.js finish --approved`');
+  const once = invoke.toProjectForm('guardian start "x"');
+  assert.equal(invoke.toProjectForm(once), once, '轉過的不可再轉');
 });

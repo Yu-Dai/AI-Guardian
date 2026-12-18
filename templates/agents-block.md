@@ -4,11 +4,12 @@
 **`guardian finish` 成功之前，任務不算完成，不要向使用者回報完成。**
 
 這個專案用 guardian 管理 AI 任務。它不限制你能用的指令，只檢查結果並留快照。
+工具就在專案的 `.guardian/tool/` 裡，不必安裝；所有 guardian 指令都在專案根目錄執行。
 你不必背流程：每個 guardian 指令的輸出都會告訴你下一步，照做即可。輸出提到 `guardian playbook <名稱>` 時，執行它並照內容做。不確定現在在哪一步時執行 `guardian status`。
 
 ### 一般任務
 
-1. `guardian start "<任務描述>"`：建立任務分支與 baseline。
+1. `guardian start "<任務描述>"`：建立任務分支與 baseline。開始前還沒提交的變更會算進這個任務。
 2. 讀專案脈絡文件，再打開 `.guardian/current-task.md`，填完「範圍、入口、驗證方式、不做什麼」，然後才動工。
 3. 只改宣告範圍內的檔案。範圍不夠時：`guardian scope <modify|add|delete> <路徑...> --reason="<理由>"`。
 4. `guardian check`：沒過就照訊息修正後重跑，直到通過。
@@ -37,7 +38,7 @@
 - 開始任務前先讀它。
 - 任務改變了方向、架構或決策時，更新它（不需要宣告範圍）。它不是流水帳：每次做了什麼由任務日誌記錄。
 - 使用者的要求和它的「非目標」或已放棄的方向衝突時，先提出來確認。
-- 它還是空白模板時，提醒使用者，並在使用者同意後執行 `guardian playbook align`，照著和使用者對談把它填起來。
+- 它還是空白模板時，第一次 `guardian start` 會擋下來要你問使用者：先對齊大方向，還是直接開工。照使用者的回答做。
 
 ### 做事原則
 
@@ -59,6 +60,7 @@
 
 - 送出與更新（`git push`、`git pull`、`svn commit`、`svn update`）由使用者執行。
 - 合併衝突交給使用者處理。
-- `guardian bypass`、`guardian trust`、`guardian worktree` 由使用者執行。
+- `guardian bypass`、`guardian trust`、`guardian worktree`、`guardian install` 由使用者執行。
+- `.guardian/tool/` 是工具本體，不要修改。
 - 改壞或誤刪檔案時，用 `guardian restore` 從快照取回，不要憑記憶重寫。
 - 不要用 `git commit --no-verify`：finish 會逐筆檢查，繞過只是把阻擋延後。

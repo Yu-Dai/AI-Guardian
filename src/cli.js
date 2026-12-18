@@ -3,6 +3,7 @@
 const { parseArgs } = require('./lib/args');
 const { Blocked, render } = require('./lib/messages');
 const git = require('./lib/git');
+const invoke = require('./lib/invoke');
 
 const EXIT_BLOCKED = 1;
 const EXIT_ERROR = 2;
@@ -34,7 +35,7 @@ guardian — AI Guardian 團隊版
   guardian daemon start|stop|status 背景快照、巡檢與清理（只寫專案的 .git）
 
 由人執行：
-  guardian install [--ides=kilo,claude,...] [--mode=dev|script]   安裝（可重複執行、可加選 IDE）
+  guardian install [--ides=kilo,claude,...] [--mode=dev|script]   安裝或升級（專案只要做一次，工具會複製進 .guardian/tool/ 跟著版控走）
   guardian worktree add <名稱> [--from=<版本>]   平行作業：建立上鎖的 worktree
   guardian worktree list                 各工作目錄與任務
   guardian worktree remove <名稱> [--force]      移除（finish 會自動移除，這是補救用）
@@ -62,6 +63,19 @@ const COMMANDS = {
   trust: { load: () => require('./commands/human').runTrust },
 };
 
+/** 以專案內的複本執行時，印出的指令都用專案內的寫法；本機缺的設定（剛把專案拉下來）順手補上。 */
+function prepare(cwd) {
+  const { locate } = require('./lib/repo');
+  const repo = locate(cwd);
+  if (!repo) return;
+  if (invoke.runningFromProject(repo.root)) invoke.enableProjectForm();
+  const config = require('./lib/config').loadConfig(repo, { optional: true });
+  if (!config) return;
+  const fixed = require('./lib/localsetup').ensureLocal(repo, config);
+  // 印到 stderr：不干擾 status --json 這類給程式讀的輸出
+  if (fixed.length) console.error(`[guardian] 這份工作目錄第一次使用，已補上本機設定：${fixed.join('；')}`);
+}
+
 async function main(argv) {
   const [name, ...rest] = argv;
   const command = COMMANDS[name];
@@ -72,6 +86,7 @@ async function main(argv) {
   }
   const cwd = process.cwd();
   try {
+    if (name !== 'install') prepare(cwd);
     const code = await command.load()(cwd, parseArgs(rest, command.valueFlags));
     // daemon 回傳 null 表示要持續執行，不設定結束碼
     if (code !== null) process.exitCode = code || 0;
@@ -87,4 +102,4 @@ async function main(argv) {
   }
 }
 
-module.exports = { main };
+module.exports = { main, COMMAND_NAMES: Object.keys(COMMANDS) };

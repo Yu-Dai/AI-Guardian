@@ -15,7 +15,11 @@ cd AI-Guardian
 npm link          # 註冊 guardian 指令；不想 link 就用 node <路徑>/bin/guardian.js
 ```
 
-也可以當成 skill 使用：把整個資料夾複製到你 IDE 的 skill 目錄，資料夾裡的 `SKILL.md` 會告訴 AI 怎麼執行。資料夾之後若搬動位置，請在專案重跑一次 `guardian install`（pre-commit hook 記的是絕對路徑）。
+上面這一步只有「替專案安裝或升級的那個人」需要做。install 會把工具本體複製進專案的 `.guardian/tool/` 並提交；之後任何人把專案拉下來、用安裝時選的 IDE 開啟，AI 讀到 `AGENTS.md` 就會直接執行 `node .guardian/tool/bin/guardian.js <指令>`，不必安裝任何東西。每個人本機才有的 pre-commit hook 與紀錄，會在第一次執行指令時自動補上。
+
+本文件以下把指令簡寫成 `guardian <指令>`；沒有 `npm link` 的人在專案根目錄用 `node .guardian/tool/bin/guardian.js <指令>`，兩者執行的都是專案內的那一份。
+
+也可以當成 skill 使用：把整個資料夾複製到你 IDE 的 skill 目錄，資料夾裡的 `SKILL.md` 會告訴 AI 怎麼替專案安裝。
 
 在要管理的專案資料夾執行（任何子目錄皆可）：
 
@@ -28,14 +32,15 @@ guardian install --mode=script        # 腳本與分析模式：check 只跑前�
 install 會做的事：
 
 1. 判斷環境：既有 git 直接用；SVN 工作目錄就在最上層疊一層本機 git 並產生 `.gitignore`；都不是就建新的。
-2. 在 AGENTS.md 寫入一段有標記的 guardian 流程說明（檔案其他內容不動），並為所選 IDE 寫入指向檔。
-3. 寫入 `.guardian/config.json` 與 pre-commit hook。
-4. 專案沒有 `PROJECT.md` 時建立一份空白模板（已有就不動）。
-5. 記錄保護內容的 hash，留第一份快照。
+2. 把工具本體複製到 `.guardian/tool/`（受保護，AI 不能改）。
+3. 在 AGENTS.md 寫入一段有標記的 guardian 流程說明（檔案其他內容不動），並為所選 IDE 寫入指向檔。
+4. 寫入 `.guardian/config.json` 與 pre-commit hook。
+5. 專案沒有 `PROJECT.md` 時建立一份空白模板（已有就不動）。
+6. 記錄保護內容的 hash，留第一份快照，並把以上寫入的檔案提交成一筆 commit。請把它送出，同仁拉下來就能用。
 
-`PROJECT.md` 是換 session 或交接時讓 AI 與同仁掌握專案脈絡的入口。安裝後請 AI 執行 `guardian playbook align`，照著和你對談把它填起來；之後 AI 會在開工前讀它、方向改變時更新它，finish 時也必須表態這次需不需要更新。檔名可用設定檔的 `projectDoc` 更改。
+`PROJECT.md` 是換 session 或交接時讓 AI 與同仁掌握專案脈絡的入口。它還是空白模板時，AI 第一次開任務會被擋下來，先問你要「先對齊專案大方向」（AI 照 `guardian playbook align` 和你對談把它填起來）還是「直接開工」；這個問題每份工作目錄只問一次。之後 AI 會在開工前讀它、方向改變時更新它，finish 時也必須表態這次需不需要更新。檔名可用設定檔的 `projectDoc` 更改。
 
-可重複執行，只補缺少的部分，也可以用來加選 IDE。不改任何 IDE 的權限設定，不啟動背景程序。
+可重複執行，只補缺少的部分，也可以用來加選 IDE。升級工具：拿新版在專案重跑一次 install，它會換掉 `.guardian/tool/` 並提交。不改任何 IDE 的權限設定，不啟動背景程序。
 
 支援的 IDE：`kilo`、`claude`、`codex`、`cursor`、`windsurf`、`roo`、`antigravity`、`eli`。原生讀取 AGENTS.md 的（Kilo Code、Codex）不寫額外檔案；Claude Code 是在 `CLAUDE.md` 加一行 `@AGENTS.md`。
 
@@ -56,7 +61,7 @@ install 會做的事：
 ## 一般任務
 
 ```
-guardian start "<任務描述>"     建立任務分支、宣告檔（.guardian/current-task.md）與 baseline
+guardian start "<任務描述>"     建立任務分支、宣告檔（.guardian/current-task.md）與 baseline；開始前還沒提交的變更會算進這個任務並預填到範圍
 （AI 填宣告、動工）
 guardian check                  本機 CI 六關，全過才發戳記；沒過照訊息修正後重跑
 git add -A && git commit        pre-commit 只比對戳記

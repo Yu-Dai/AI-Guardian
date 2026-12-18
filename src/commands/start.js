@@ -1,6 +1,10 @@
 'use strict';
 
-/** start：建立任務分支與 baseline。一般任務另有宣告檔；實驗任務（--lab）沒有。 */
+/**
+ * start：建立任務分支與 baseline。一般任務另有宣告檔；實驗任務（--lab）沒有。
+ * 一般任務的比對基準是開始時的 commit：開始前就在工作區、還沒提交的變更一律算進這個任務，
+ * 因為它們終究會跟著這個任務的 commit 進版控。baseline 快照只用來復原。
+ */
 
 const fs = require('fs');
 const path = require('path');
@@ -16,7 +20,9 @@ const { saveBaseline } = require('../lib/snapshot');
 const worktrees = require('../lib/worktree');
 const daemon = require('../lib/daemon');
 const lab = require('../lib/lab');
-const { writeText, nowIso } = require('../lib/util');
+const { writeText, writeJson, readJson, nowIso } = require('../lib/util');
+const { matchesAny } = require('../lib/match');
+const { display } = require('../lib/invoke');
 const { projectDocState, STATE_UNFILLED } = require('../lib/projectdoc');
 
 const BASE_LATEST = 'latest';
@@ -27,9 +33,10 @@ const SVN_TIMEOUT_MS = 15000;
 const MAX_SLUG_LENGTH = 40;
 const SLUG_HASH_LENGTH = 8;
 const SHORT_SHA_LENGTH = 10;
+const ALIGN_SKIP = 'skip';
 const USAGE = [
   '用法：',
-  '  guardian start "<任務描述>" [--base=latest|current]',
+  '  guardian start "<任務描述>" [--base=latest|current] [--align=skip]',
   '  guardian start --lab "<實驗描述>"',
   '  guardian start "<任務描述>" --from-lab[=<實驗名稱>] [要帶過來的路徑...]',
 ].join('\n');
@@ -110,7 +117,64 @@ function createBranch(repo, prefix, slug, stamp) {
   return branch;
 }
 
+const alignPath = repo => path.join(repo.sharedDir, 'align.json');
+
+/**
+ * 專案脈絡文件還是空白模板時，第一次開一般任務先擋下來，讓 AI 問使用者要不要先對齊大方向。
+ * 使用者選擇直接開工（--align=skip）就記下來，這份工作目錄之後不再問。
+ * @returns {object|null} 這次記下的決定
+ */
+function resolveAlign(repo, config, request) {
+  if (request.isLab || !config.projectDoc) return null;
+  if (projectDocState(repo.root, config.projectDoc) !== STATE_UNFILLED) return null;
+  if (readJson(alignPath(repo))) return null;
+  if (request.align !== ALIGN_SKIP) {
+    throw new Blocked('start-doc-unfilled', { doc: config.projectDoc, description: request.description });
+  }
+  writeJson(alignPath(repo), { skipped: true, at: nowIso() });
+  return { at: nowIso(), topic: 'align', note: `${config.projectDoc} 還是空白模板，使用者決定先不對齊、直接開工` };
+}
+
+function changeList(changes) {
+  return [
+    ...changes.modified.map(f => `修改 ${f}`),
+    ...changes.added.map(f => `新增 ${f}`),
+    ...changes.deleted.map(f => `刪除 ${f}`),
+    ...changes.renamed.map(r => `改名 ${r.from} → ${r.to}`),
+  ];
+}
+
+/**
+ * 開始前就在工作區、還沒提交的變更。
+ * 動到保護路徑的、SVN 專案的（多半是 svn update 帶進來的別人的修改）不能算進任務，先請使用者處理。
+ * @returns {{lines: string[], scope: {modify: string[], add: string[], delete: string[]}}|null}
+ */
+function pendingChanges(repo, config, isLab) {
+  const changes = git.diffTrees(repo, git.treeOf(repo, 'HEAD'), git.worktreeTree(repo));
+  const lines = changeList(changes);
+  if (!lines.length || isLab) return null;
+  const scope = {
+    modify: changes.modified,
+    add: [...changes.added, ...changes.renamed.map(r => r.to)],
+    delete: [...changes.deleted, ...changes.renamed.map(r => r.from)],
+  };
+  const bullet = items => items.map(l => `- ${l}`).join('\n');
+  const protectedHits = [...scope.modify, ...scope.add, ...scope.delete].filter(f => matchesAny(f, config.protectedPaths));
+  if (protectedHits.length) throw new Blocked('start-protected-pending', { detail: bullet(protectedHits) });
+  if (config.vcs === 'svn') throw new Blocked('start-svn-pending', { detail: bullet(lines) });
+  return { lines, scope };
+}
+
+function mergeScopes(a, b) {
+  const merged = {};
+  for (const kind of ['modify', 'add', 'delete']) merged[kind] = [...new Set([...(a[kind] || []), ...(b[kind] || [])])];
+  // 同一個檔案只留一種：先前不存在的算新增
+  merged.modify = merged.modify.filter(f => !merged.add.includes(f));
+  return merged;
+}
+
 function parseRequest(flags, positional) {
+  if (flags.align !== undefined && flags.align !== ALIGN_SKIP) throw new Error(`--align 只接受 ${ALIGN_SKIP}。\n${USAGE}`);
   if (flags.base !== undefined && !BASE_CHOICES.includes(flags.base)) {
     throw new Error(`--base 必須是 ${BASE_CHOICES.join(' 或 ')}`);
   }
@@ -125,6 +189,7 @@ function parseRequest(flags, positional) {
     fromLab,
     paths: fromLab !== undefined ? positional.slice(1) : [],
     base: flags.base,
+    align: flags.align,
   };
 }
 
@@ -137,6 +202,7 @@ function runStart(cwd, { flags, positional }) {
   const request = parseRequest(flags, positional);
   const repo = requireRepo(cwd);
   const config = loadConfig(repo);
+  const alignDecision = resolveAlign(repo, config, request);
 
   // 轉正：先決定來源與要帶的檔案（還沒動任何東西，出錯可以直接停）
   let seed = null;
@@ -159,6 +225,7 @@ function runStart(cwd, { flags, positional }) {
   }
 
   ensureHead(repo);
+  const pending = pendingChanges(repo, config, request.isLab);
   // guardian 建立的 worktree 是游離 HEAD（目標分支通常已在主目錄取出），要回到哪個分支記在 worktree 紀錄裡
   const worktreeInfo = worktrees.isLinked(repo) ? worktrees.readInfo(repo) : null;
   const startBranch = git.currentBranch(repo);
@@ -185,7 +252,7 @@ function runStart(cwd, { flags, positional }) {
   const id = `${stamp.date}-${stamp.time}-${slug}`;
   const branch = createBranch(repo, request.isLab ? 'lab' : 'guardian', slug, stamp);
 
-  // 當下未 commit 的改動一併凍結進 baseline，之後不會算在 AI 頭上
+  // baseline 快照凍結當下的工作區（含未提交的改動），用來復原（restore baseline、離開實驗時還原）
   const baseline = git.snapshotCommit(repo, `guardian baseline ${id}`);
   saveBaseline(repo, id, baseline.commit);
 
@@ -202,6 +269,8 @@ function runStart(cwd, { flags, positional }) {
     upstream,
     baselineCommit: baseline.commit,
     baselineTree: baseline.tree,
+    // 一般任務拿來比對範圍與差異的基準：開始時的 commit
+    compareTree: git.treeOf(repo, baseCommit),
     svnRevision: config.vcs === 'svn' ? svnRevision(repo) : null,
     startedAt,
     scope: null,
@@ -209,6 +278,7 @@ function runStart(cwd, { flags, positional }) {
     decisions,
     checks: [],
   };
+  if (alignDecision) task.decisions.push(alignDecision);
   worktrees.touch(repo);
 
   if (request.isLab) {
@@ -234,23 +304,36 @@ function runStart(cwd, { flags, positional }) {
   });
   let seeded = null;
   if (seed) {
-    seeded = lab.applyFiles(repo, seed.source, seed.files, baseline.tree);
-    declaration = rewriteScope(declaration, seeded, null);
+    seeded = lab.applyFiles(repo, seed.source, seed.files, task.compareTree);
+    declaration = rewriteScope(declaration, pending ? mergeScopes(pending.scope, seeded) : seeded, null);
     task.seededFrom = seed.source.task.id;
     task.decisions.push({
       at: nowIso(), topic: 'from-lab',
       note: `從實驗「${seed.source.task.description}」帶入 ${seed.files.take.length + seed.files.remove.length} 個檔案的變更`,
     });
   }
+  if (pending) {
+    if (!seed) declaration = rewriteScope(declaration, pending.scope, null);
+    task.decisions.push({
+      at: nowIso(), topic: 'pending-changes',
+      note: `開始前工作區已有 ${pending.lines.length} 項未提交的變更，算進這個任務：${pending.lines.join('、')}`,
+    });
+  }
   writeTask(repo, task);
-  writeText(repo.declarationPath, declaration);
+  writeText(repo.declarationPath, display(declaration));
   audit(repo, 'start', { task: id, branch, base: baseLabel, fromLab: task.seededFrom || null });
 
   console.log(`[guardian] 任務開始：${request.description}`);
   console.log(`  分支：${branch}`);
   console.log(`  基於：${baseLabel}　完成後：${returnTo ? `併回 ${returnTo}` : '保留任務分支交給人'}`);
-  for (const d of decisions) console.log(`  紀錄：${d.note}`);
+  // 未提交的變更下面會完整列出，這裡不重複
+  for (const d of decisions.filter(x => x.topic !== 'pending-changes')) console.log(`  紀錄：${d.note}`);
   if (!daemon.running(repo)) console.log('  [提醒] 背景快照沒有在執行（不影響你繼續）。完成後請轉告使用者：可執行 guardian daemon start。');
+  if (pending) {
+    console.log(`  [注意] 開始前工作區已有 ${pending.lines.length} 項還沒提交的變更，已算進這個任務，並預填到宣告的範圍：`);
+    for (const line of pending.lines) console.log(`    - ${line}`);
+    console.log('  這些如果不是你剛才改的：現在停下來問使用者，要把它們算進這個任務，還是由使用者先自行處理。');
+  }
   if (seeded) {
     const count = seeded.modify.length + seeded.add.length + seeded.delete.length;
     console.log(`  已從實驗帶入 ${count} 個檔案的變更，宣告的範圍已先填好。`);
@@ -266,7 +349,7 @@ function runStart(cwd, { flags, positional }) {
   }
   const docUnfilled = config.projectDoc && projectDocState(repo.root, config.projectDoc) === STATE_UNFILLED;
   if (docUnfilled) {
-    console.log(`  [提醒] ${config.projectDoc} 還是空白模板。建議先向使用者確認要不要先填：guardian playbook align`);
+    console.log(`  [提醒] ${config.projectDoc} 還是空白模板（使用者已決定先不填）。之後要補：guardian playbook align`);
   }
   printNext([
     ...(config.projectDoc && !docUnfilled ? [`讀 ${config.projectDoc}${config.archMap && fs.existsSync(path.join(repo.root, config.archMap)) ? ` 與 ${config.archMap}` : ''}`] : []),

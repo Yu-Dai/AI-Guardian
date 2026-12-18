@@ -5,6 +5,7 @@
  * 原則：
  *   - 重複安裝只補缺少的部分，不覆蓋同仁改過的任何檔案；可用來加選 IDE。
  *   - 不改任何 IDE 的權限設定，不啟動背景程序，不在專案外建立任何東西。
+ *   - 工具本體複製一份到專案的 .guardian/tool/ 並進版控：之後把專案拉下來的人不必安裝。
  */
 
 const fs = require('fs');
@@ -20,12 +21,11 @@ const { audit } = require('../lib/state');
 const agents = require('../lib/agents');
 const { IDES, IDE_KEYS, parseSelection, ensurePointer } = require('../lib/ide');
 const { readJson, writeJson, writeText, toPosix } = require('../lib/util');
+const invoke = require('../lib/invoke');
+const { ensureExcludes, ensureHook } = require('../lib/localsetup');
 const { ensureProjectDoc, projectDocState, STATE_UNFILLED } = require('../lib/projectdoc');
 
 const TEMPLATES_DIR = path.join(__dirname, '..', '..', 'templates');
-const BIN_PATH = path.join(__dirname, '..', '..', 'bin', 'guardian.js');
-const HOOK_MARKER = '# ai-guardian-team managed hook';
-const EXCLUDE_ENTRIES = ['.guardian/current-task.md', '.guardian/report.md', '.guardian/audit-brief.md', '.guardian/audit-result.md'];
 const CONFIG_FILE = '.guardian/config.json';
 const SVN_TIMEOUT_MS = 60000;
 const ENV_GIT = 'git';
@@ -100,17 +100,6 @@ function ensureGitignoreForSvn(repo, report, toCommit) {
   report.push(`建立 .gitignore（svn:ignore ${svnIgnores.length} 條 + driver 範本）`);
 }
 
-function ensureExcludes(repo, report) {
-  const file = path.join(repo.commonDir, 'info', 'exclude');
-  const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-  const lines = existing.split(/\r?\n/);
-  const missing = EXCLUDE_ENTRIES.filter(e => !lines.includes(e));
-  if (!missing.length) return;
-  const prefix = existing && !existing.endsWith('\n') ? '\n' : '';
-  writeText(file, existing + prefix + missing.join('\n') + '\n');
-  report.push('把進行中的宣告檔、報告檔與審查檔加入 .git/info/exclude');
-}
-
 function ensureAgentsBlock(repo, report, toCommit) {
   const committable = canCommitAfterEdit(repo, agents.AGENTS_FILE);
   const action = agents.ensureBlock(repo.root);
@@ -138,34 +127,57 @@ function ensurePointers(repo, ides, alreadySelected, report, toCommit) {
   }
 }
 
-/** 把所選 IDE 的 skill 目錄加進保護路徑。只增不減：使用者自己加的保護路徑要保留。 */
+function listFiles(dir, base = dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const full = path.join(dir, entry.name);
+    return entry.isDirectory() ? listFiles(full, base) : [toPosix(path.relative(base, full))];
+  }).sort();
+}
+
+function sameTool(sourceRoot, targetRoot) {
+  for (const part of invoke.TOOL_PARTS) {
+    const source = listFiles(path.join(sourceRoot, part));
+    const target = listFiles(path.join(targetRoot, part));
+    if (source.length !== target.length || source.some((f, i) => f !== target[i])) return false;
+    const differs = source.some(f => !fs.readFileSync(path.join(sourceRoot, part, f)).equals(fs.readFileSync(path.join(targetRoot, part, f))));
+    if (differs) return false;
+  }
+  return true;
+}
+
+/**
+ * 把正在執行的這一份工具複製到專案的 .guardian/tool/。內容不同就整份換掉（升級）。
+ * 用專案內的那一份執行 install 時，來源就是目的地，不必複製。
+ * @returns {boolean} 是否有寫入
+ */
+function ensureTool(repo, report, toCommit) {
+  const target = path.join(repo.root, invoke.TOOL_DIR);
+  if (invoke.runningFromProject(repo.root)) return false;
+  const existed = fs.existsSync(target);
+  if (existed && sameTool(invoke.SOURCE_ROOT, target)) return false;
+  const committable = canCommitAfterEdit(repo, invoke.TOOL_DIR);
+  for (const part of invoke.TOOL_PARTS) {
+    fs.rmSync(path.join(target, part), { recursive: true, force: true });
+    fs.cpSync(path.join(invoke.SOURCE_ROOT, part), path.join(target, part), { recursive: true });
+  }
+  if (committable) toCommit.push(invoke.TOOL_DIR);
+  const label = existed ? `更新專案內的工具複本 ${invoke.TOOL_DIR}/` : `把工具本體複製到 ${invoke.TOOL_DIR}/（進版控，拉下專案的人不必另外安裝）`;
+  report.push(committable ? label : `${label}。這個目錄有你尚未提交的修改，請自行提交`);
+  return true;
+}
+
+/** 把工具複本與所選 IDE 的 skill 目錄加進保護路徑。只增不減：使用者自己加的保護路徑要保留。 */
 function ensureIdeConfig(repo, ides) {
   const config = readJson(repo.configPath);
   const nextIdes = [...new Set([...(config.ides || []), ...ides])];
   const skillDirs = nextIdes.map(k => IDES[k].skillDir);
-  const nextProtected = [...new Set([...config.protectedPaths, ...skillDirs])];
+  const nextProtected = [...new Set([...config.protectedPaths, `${invoke.TOOL_DIR}/`, ...skillDirs])];
   if (nextIdes.length === (config.ides || []).length && nextProtected.length === config.protectedPaths.length) return false;
   config.ides = nextIdes;
   config.protectedPaths = nextProtected;
   writeJson(repo.configPath, config);
   return true;
-}
-
-function ensureHook(repo, report) {
-  const hookPath = path.join(repo.commonDir, 'hooks', 'pre-commit');
-  const script = ['#!/bin/sh', HOOK_MARKER, `exec node "${toPosix(BIN_PATH)}" hook pre-commit`, ''].join('\n');
-  if (fs.existsSync(hookPath)) {
-    const existing = fs.readFileSync(hookPath, 'utf8');
-    if (existing === script) return;
-    if (!existing.includes(HOOK_MARKER)) {
-      report.push('[注意] 已存在別的 pre-commit hook，未覆蓋。請手動在該 hook 內加上：');
-      report.push(`        node "${toPosix(BIN_PATH)}" hook pre-commit || exit 1`);
-      return;
-    }
-  }
-  writeText(hookPath, script);
-  try { fs.chmodSync(hookPath, 0o755); } catch { /* Windows 不需要 */ }
-  report.push('安裝 pre-commit hook（只比對戳記）');
 }
 
 /**
@@ -175,7 +187,7 @@ function ensureHook(repo, report) {
  */
 function commitFiles(repo, files, report) {
   const staged = [...new Set(files)].filter(file => {
-    if (git.run(['add', '--', file], { cwd: repo.root }).status !== 0) return false;
+    if (git.run(['add', '-A', '--', file], { cwd: repo.root }).status !== 0) return false;
     return git.run(['diff', '--cached', '--quiet', '--', file], { cwd: repo.root }).status === 1;
   });
   if (!staged.length) return;
@@ -234,6 +246,8 @@ async function resolveIdes(flags, previous) {
 }
 
 async function runInstall(cwd, { flags }) {
+  // install 之後一律用專案內的那一份，印出來的指令也照那個寫法
+  invoke.enableProjectForm();
   const mode = flags.mode || MODE_DEV;
   if (!MODES.includes(mode)) throw new Error(`--mode 必須是 ${MODES.join(' 或 ')}`);
 
@@ -263,6 +277,7 @@ async function runInstall(cwd, { flags }) {
   if (configChanged && configCommittable) toCommit.push(CONFIG_FILE);
 
   ensureExcludes(repo, report);
+  const toolChanged = ensureTool(repo, report, toCommit);
   const blockChanged = ensureAgentsBlock(repo, report, toCommit);
   ensurePointers(repo, ides, (previousConfig && previousConfig.ides) || [], report, toCommit);
   ensureHook(repo, report);
@@ -279,6 +294,7 @@ async function runInstall(cwd, { flags }) {
   const refresh = [];
   if (blockChanged) refresh.push(BLOCK_KEY);
   if (configChanged) refresh.push(CONFIG_FILE);
+  if (toolChanged) refresh.push(`${invoke.TOOL_DIR}/`);
   recordManifest(repo, config, { refresh });
   takeSnapshot(repo, { label: 'install' });
   audit(repo, 'install', { env: env.kind, mode: config.mode, ides: config.ides });
@@ -290,13 +306,10 @@ async function runInstall(cwd, { flags }) {
   if (env.kind === ENV_SVN) console.log('  提醒：.git 與 .guardian/current-task.md 不要加進 SVN。');
   if (!config.ides.length) console.log(`  要加選 IDE：guardian install --ides=<${IDE_KEYS.join('|')}>（可用逗號複選）`);
   if (projectDoc && projectDocState(repo.root, projectDoc) === STATE_UNFILLED) {
-    console.log('  背景快照：guardian daemon start（電腦重開後要再執行一次）');
-    console.log(`  ${projectDoc} 還是空白模板。這是換 session 或交接時掌握專案脈絡的入口，先填它再開工。`);
-    console.log('  下一步：請 AI 執行 guardian playbook align，照著和你對談。');
-    return 0;
+    console.log(`  ${projectDoc} 還是空白模板：AI 第一次開任務時會先問你，要先對齊專案大方向還是直接開工。`);
   }
-  console.log('  背景快照：guardian daemon start（電腦重開後要再執行一次）');
-  console.log('  下一步：請 AI 以 guardian start "<任務描述>" 開始任務。');
+  console.log('  背景快照：guardian daemon start（每台電腦各自執行，重開機後要再執行一次）');
+  console.log('  下一步：把這次的 commit 送出。之後任何人拉下專案、用上面選的 IDE 開啟，直接告訴 AI 要做什麼即可，不必再安裝。');
   return 0;
 }
 

@@ -272,17 +272,19 @@
     <div class="stage-head"><span class="stage-num">階段 0</span><h3>安裝</h3><code>guardian install</code><span class="who human">人</span></div>
     <div class="stage-body">
       <div class="col-do"><div class="col-title">做什麼</div><ul>
-        <li>同仁在專案資料夾（任何子目錄皆可）手動執行。</li>
+        <li>專案只要有一個人做一次：在專案資料夾（任何子目錄皆可）手動執行。</li>
+        <li>把工具本體複製到專案的 <code>.guardian/tool/</code> 並提交。之後任何人把專案拉下來、用安裝時選的 IDE 開啟，AI 讀到 <code>AGENTS.md</code> 就能直接執行 <code>node .guardian/tool/bin/guardian.js</code>，不必安裝；每個人本機才有的 hook 與紀錄在第一次執行時自動補上。</li>
         <li>自動判斷環境：已是 git 就直接用；是 SVN 工作目錄就在最上層疊一層本機 git 並產生 <code>.gitignore</code>；都不是就建新的。</li>
         <li>詢問要支援哪些 IDE（可複選），或用 <code>--ides=kilo,claude</code> 直接指定。</li>
         <li>在 <code>AGENTS.md</code> 寫入 guardian 的流程區塊；為不會原生讀取它的 IDE 寫一個指向檔（例如 Claude Code 是在 <code>CLAUDE.md</code> 加一行 <code>@AGENTS.md</code>）。</li>
-        <li>專案沒有 <code>PROJECT.md</code> 時建立一份空白模板，提醒你請 AI 讀過專案後和你對談填寫。</li>
+        <li>專案沒有 <code>PROJECT.md</code> 時建立一份空白模板。AI 第一次開任務時會先問你：要先對齊專案大方向，還是直接開工。</li>
         <li>寫入設定檔與 pre-commit hook，記下保護內容的 hash，留第一份快照。</li>
       </ul></div>
       <div class="col-block"><div class="col-title">不會做的事</div><ul>
         <li>不覆蓋 <code>AGENTS.md</code>、<code>CLAUDE.md</code> 裡你原有的內容，只加自己那一段或那一行。</li>
         <li>不改任何 IDE 的權限或指令設定。</li>
         <li>不啟動背景程序，不在專案外建立任何東西。</li>
+        <li>升級：拿新版工具在專案重跑一次 install，它會換掉 <code>.guardian/tool/</code> 並提交，其他人拉下來就是新版。</li>
         <li>重複執行只補缺少的；可以用來加選 IDE。</li>
         <li>已有別的 pre-commit hook 時不覆蓋，改為提示你手動加一行。</li>
       </ul></div>
@@ -303,7 +305,8 @@
         <li>fetch 上游看有沒有進版，但不自動更新。</li>
         <li>記下「基於哪一版、完成後回哪裡」。基於分支就併回該分支；基於 tag 或舊 commit 則不合併。</li>
         <li>開任務分支 <code>guardian/&lt;名稱&gt;-&lt;日期&gt;</code>。</li>
-        <li>把當下的工作區凍結成 baseline。這時已存在、還沒 commit 的改動也算進去，之後不會算在 AI 頭上。</li>
+        <li>把當下的工作區凍結成 baseline，供復原用。</li>
+        <li>比對的基準是開始時的 commit：這時已存在、還沒 commit 的改動會<b>算進這個任務</b>（它們終究會跟著任務的 commit 進版控）。start 會列出這些檔案、預填到宣告的範圍，並要 AI 在「不是自己剛改的」時先問你。</li>
         <li>產生宣告檔讓 AI 填。</li>
       </ul></div>
       <div class="col-block"><div class="col-title">什麼情況會擋下</div><ul>
@@ -311,6 +314,9 @@
         <li><b>這個目錄已有任務</b> <span class="then">→ 先做完；要平行就由你開 worktree。</span></li>
         <li><b>選了最新版但本機與上游分歧</b> <span class="then">→ 停手交給你。</span></li>
         <li><b>還沒安裝</b> <span class="then">→ 請你執行 install。</span></li>
+        <li><b>PROJECT.md 還是空白模板</b> <span class="then">→ AI 必須問你一次「先對齊大方向，還是直接開工」。選直接開工就帶 <code>--align=skip</code> 重跑，之後這份工作目錄不再問。實驗任務不問。</span></li>
+        <li><b>還沒提交的變更動到保護檔案</b> <span class="then">→ 請你用 <code>guardian trust</code> 確認或自行還原。</span></li>
+        <li><b>SVN 專案有還沒同步的變更</b> <span class="then">→ 請你先執行 <code>guardian sync</code>。</span></li>
       </ul></div>
       <div class="col-keep"><div class="col-title">留下什麼</div><ul>
         <li>任務分支</li>
@@ -621,6 +627,7 @@
         <tr><td><code>.guardian/current-task.md</code></td><td>進行中的宣告檔</td><td>否</td></tr>
         <tr><td><code>.guardian/report.md</code></td><td>最近一次 check 的報告</td><td>否</td></tr>
         <tr><td><code>.guardian/audit-brief.md</code>、<code>audit-result.md</code></td><td>隔離審查的交接檔與結果檔，finish 後刪除，結果另存進任務日誌</td><td>否</td></tr>
+        <tr><td><code>.guardian/tool/</code></td><td>工具本體的複本（install 複製、升級時更換）。受保護，AI 不能改</td><td>是</td></tr>
         <tr><td><code>.guardian/playbooks/</code></td><td>專案覆寫的 playbook（沒有就用工具內建的）。受保護，由人 trust</td><td>是</td></tr>
         <tr><td><code>.git/guardian/</code></td><td>任務狀態、戳記、稽核紀錄、保護內容的 hash、編譯與 smoke 輸出</td><td>否，且不會出現在任何 diff</td></tr>
         <tr><td><code>.git</code> 的 <code>refs/guardian/</code></td><td>baseline 與所有快照</td><td>否，不在分支上、不會被 push</td></tr>

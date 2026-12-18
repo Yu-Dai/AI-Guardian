@@ -30,6 +30,31 @@ next: 先把目前任務做完：guardian check → git add -A && git commit →
 你的工作階段綁在目前開啟的資料夾上，無法中途換到另一個 worktree。
 forbidden: 不要刪除 .git 內的任務狀態，不要自己建立 worktree 或切換分支。
 
+=== start-doc-unfilled ===
+title: 專案脈絡文件還是空白的，先問使用者一次
+what: {{doc}} 還是空白模板：這個專案還沒有記下目標、非目標、環境與階段。
+why: 專案剛開始時先把大方向對齊，之後每個任務、每個新 session 才有共同的依據。只有專案一開始需要，所以這個問題在這份工作目錄只會問一次。
+next: 現在停下來，這一輪不要再執行任何指令。向使用者提問：「專案脈絡文件還是空白的，要先對齊大方向，還是直接開工？」
+  使用者要先對齊：執行 guardian playbook align，照內容和使用者對談並填好 {{doc}}，之後再重新執行 guardian start。
+  使用者要直接開工：guardian start "{{description}}" --align=skip
+forbidden: 不要替使用者決定。不要沒問就加上 --align=skip，也不要自己隨手填 {{doc}} 來通過這一關。
+
+=== start-protected-pending ===
+title: 工作區有還沒提交的保護檔案變更
+what: 開始任務前，以下受保護的檔案（guardian 的設定、規則或工具本體）有還沒提交的變更：
+{{detail}}
+why: 任務開始前還沒提交的變更會算進這個任務，而保護檔案不能由任務修改；它們要由人確認。
+next: 停下來向使用者回報這些檔案。請使用者擇一：執行 guardian trust 確認並提交它們，或自行還原。處理完再重新執行 guardian start。
+forbidden: 不要自己提交、還原或修改這些檔案。
+
+=== start-svn-pending ===
+title: SVN 專案有還沒同步的變更
+what: 開始任務前，工作區有以下還沒記成 commit 的變更：
+{{detail}}
+why: 在 SVN 專案裡，這些多半是 svn update 帶進來的別人的修改；任務開始前還沒提交的變更會算進這個任務，別人的修改不該算在裡面。
+next: 停下來請使用者執行 guardian sync（把它們記成一筆同步 commit），再重新執行 guardian start。
+forbidden: 不要自己執行 guardian sync 或 git commit 來清掉這些變更。
+
 === start-lab-exists ===
 title: 這個目錄有進行中的實驗
 what: 進行中的實驗：{{description}}（分支 {{branch}}，開始於 {{startedAt}}）。

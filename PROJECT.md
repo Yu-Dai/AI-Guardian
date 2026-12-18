@@ -45,6 +45,7 @@
 
 - **技術棧**：Node.js（>= 18）CommonJS，**零 runtime 相依**（公司環境沒有 git server，npm 也不一定通）；測試用內建 `node:test`。版控操作一律呼叫本機 `git`。純 CLI，沒有任何網頁介面或網路服務。
 - **主要架構**：本機 git 當工作層（SVN 專案則在工作目錄上疊一層本機 git）。
+  - **發佈**：install 把工具本體複製進專案的 `.guardian/tool/` 並進版控；AGENTS.md 與所有輸出裡的指令都是 `node .guardian/tool/bin/guardian.js <指令>`。專案安裝一次，之後拉下專案的人不必安裝。
   - **約定**（軟性）：專案根目錄 AGENTS.md 裡的一段流程說明，各 IDE 透過它讀到。
   - **引導**（軟性）：每個指令的回傳都帶「下一步」，需要時指名一份 playbook（`guardian playbook <名稱>`）。AI 不必記住整套流程。
   - **關卡層**：`start → check → commit → audit → finish`，沒過就以四段式訊息擋下。
@@ -53,7 +54,7 @@
 ### 流程
 
 ```
-專案起步（一次）：install → playbook align（對談）→ debug-system → arch-map → 實驗（lab）→ project-doc
+專案起步（一次）：install（人）→ 第一次 start 擋下，AI 問使用者要不要先對齊 → playbook align（對談）→ debug-system → arch-map → 實驗（lab）→ project-doc
 
 每個任務：start → AI 動工 → check（沒過回去改）→ commit（只驗戳記）
         → audit（隔離審查者填結果）→ finish（使用者同意後併回、寫日誌）→ 同仁送出（git push / svn commit）
@@ -65,7 +66,7 @@
 
 | 路徑 | 職責 |
 | --- | --- |
-| `bin/guardian.js` | CLI 入口 |
+| `bin/guardian.js` | CLI 入口。所在的專案有 `.guardian/tool/` 時轉交給那一份執行（install 除外），同一個專案只會有一個版本在跑 |
 | `src/cli.js` | 指令分派、統一的「擋下」輸出 |
 | `src/commands/` | 一個指令一個檔：install / start / scope / check / hook / audit / finish / playbook / worktree / recover（snapshot、restore、daemon）/ status（含 sync）/ human（bypass、trust） |
 | `src/gates/` | check 的六關，一關一檔：declaration / scope / static / build / smoke / review |
@@ -75,6 +76,8 @@
 | `src/lib/git.js` | git 包裝與 plumbing（用暫存 index 凍結工作區，不動使用者的 index） |
 | `src/lib/snapshot.js` | 快照：建立、列出、還原、過期清理 |
 | `src/lib/agents.js`、`ide.js` | AGENTS.md 的 guardian 區塊；各 IDE 的指向檔對照 |
+| `src/lib/invoke.js` | 指令的寫法：程式與範本裡一律寫 `guardian <指令>`，顯示時轉成專案內複本的寫法。工具複本的位置也定義在這裡 |
+| `src/lib/localsetup.js` | 每個人本機才有的設定（pre-commit hook、`.git/info/exclude`、保護內容的 hash 紀錄）：每個指令開頭檢查，缺了就補 |
 | `src/lib/lab.js` | 實驗任務：離開實驗、找轉正來源、帶檔案過來 |
 | `src/lib/worktree.js`、`daemon.js` | 平行作業的 worktree；背景程序的啟停 |
 | `src/lib/` 其餘 | 設定、任務狀態、宣告解析、戳記、稽核、保護內容的 hash、訊息範本、報告 |
@@ -91,23 +94,24 @@
 | --- | --- | --- |
 | `AGENTS.md` | 規則本體；guardian 只維護其中一段有標記的區塊 | 是 |
 | `.guardian/config.json` | 專案設定（模式、IDE、build / smoke / review、隔離審查、Fallback 開關、架構圖位置、收尾方式、保護路徑、保留天數） | 是 |
+| `.guardian/tool/` | 工具本體的複本（bin、src、templates）；保護路徑，升級由人重跑 install | 是 |
 | `.guardian/playbooks/<名稱>.md` | 專案覆寫的 playbook（沒有就用內建的）；保護路徑 | 是 |
 | `.guardian/logs/<任務>.md` | 任務日誌，一任務一檔 | 是 |
 | `.guardian/current-task.md`、`.guardian/report.md` | 進行中的宣告與 check 報告（人和 AI 讀同一份） | 否（寫在 `.git/info/exclude`） |
 | `.guardian/audit-brief.md`、`.guardian/audit-result.md` | 隔離審查的交接檔與結果檔；finish 後刪除，結果寫進任務日誌 | 否（同上） |
-| `.git/guardian/` | 任務狀態、戳記、稽核紀錄、保護內容的 hash、編譯與 smoke 輸出 | 否（不會出現在任何 diff） |
-| `.git` 的 `refs/guardian/` | baseline 與所有快照（含各 worktree 的） | 否（不在分支上、不會被 push） |
+| `.git/guardian/` | 任務狀態、戳記、稽核紀錄、保護內容的 hash、「脈絡文件空白時使用者選擇直接開工」的紀錄、編譯與 smoke 輸出 | 否（不會出現在任何 diff） |
+| `.git` 的 `refs/guardian/` | baseline（任務開始當下的工作區，只供復原；比對基準是開始時的 commit，見 D36）與所有快照（含各 worktree 的） | 否（不在分支上、不會被 push） |
 | `~/.ai-guardian/worktrees/<專案>/<名稱>/` | 平行作業的 worktree（上鎖）。**專案外唯一的東西，而且不是備份** | 專案目錄外 |
 
 ### 怎麼 build 和驗證
 
 - 不需要 build，也沒有相依要安裝。
 - 跑測試：`npm test`（等同 `node --test test/flow.test.js`），視機器約半分鐘到三分鐘。測試會在系統暫存目錄建立真的 git repo 走完整流程。
-- 手動試用：在任一資料夾執行 `node <本專案>/bin/guardian.js install`，或 `npm link` 後直接用 `guardian`。
+- 手動試用：在任一資料夾執行 `node <本專案>/bin/guardian.js install`，之後在那個資料夾用 `node .guardian/tool/bin/guardian.js <指令>`。改了本專案的程式後要重跑 install，那個資料夾的複本才會更新。
 
 ### 實作狀態
 
-以下都已實作並有整合測試：install（環境判斷、選 IDE）、start、scope、check 六關（含 Fallback 開關規則）、pre-commit 戳記、audit 與審查收據、finish（含展示關卡）、playbook、實驗任務、worktree 平行作業、快照與還原、背景快照與自動清理、status。
+以下都已實作並有整合測試：install（環境判斷、選 IDE、工具複本與升級）、clone 後免安裝（本機設定自動補）、start、scope、check 六關（含 Fallback 開關規則）、pre-commit 戳記、audit 與審查收據、finish（含展示關卡）、playbook、實驗任務、worktree 平行作業、快照與還原、背景快照與自動清理、status。
 
 尚未做：
 
@@ -174,10 +178,13 @@
 | D29 | **隔離審查**（`guardian audit`）：commit 之後由 guardian 產生交接檔與備好格式的結果檔，AI 開一個沒參與開發的審查者（subagent；工具不支援就由人開新 session），只交付「讀交接檔照做」一句話。六個檢查項：smoke、fallback、duplicate-vars、dual-source、project-doc、handoff。dev 模式預設必跑，`audit.enabled` 可關；實驗與 script 模式不跑 | 取代「為了 review 另開 session」。交接內容由 guardian 產生而不是開發的 AI 轉述，審查者才不會帶著開發者的結論。這些項目寫的人自己最不容易看到，而且現有的 AI review（patch / duplicate / dead-code）不看這些 |
 | D30 | **審查收據**：結果檔第一行綁定被審查內容的 tree hash；finish 驗「tree 對得上 HEAD、六項都有結論與證據」。有「有問題」或「無法判斷」時一律要使用者同意（`--approved`）才能繼續，並記入任務日誌。guardian 不判斷審查內容的對錯 | 和戳記同一個機制：審查後再改一行就失效。內容的對錯工具判定不了，交給展示關卡的人 |
 | D31 | **Fallback 開關規則**：設定檔 `fallback.switches` 登記全域開關（檔案 + 表示「開啟」的正規表示式）；`fallback.allowed` 為 false（非正式階段，預設）時，靜態檢查看到開關開著就擋。看的是檔案現況，不只這次新增的行。沒被開關包住的 fallback 由隔離審查的 fallback 項目檢查 | 使用者的規則：非正式階段所有 fallback 用全域開關包住且絕不打開，否則 fallback 會吞掉錯誤讓 smoke test 假性通過。放行權在受保護的設定檔 |
-| D32 | **專案起步的產出物只提醒不擋**：脈絡文件空白、沒有架構圖（`archMap`，預設 `docs/architecture.html`）、沒設定 smoke 時，`status`、`install`、`start` 會提醒並指向對應的 playbook | 對談與設計的品質工具驗不了，硬擋只會讓 AI 填表交差 |
-| D33 | **以 skill 形式發佈**：repo 根目錄的 `SKILL.md` 讓整個資料夾可以直接複製到各 IDE 的 skill 目錄使用，不必 `git clone` 加 `npm link` | 公司內網沒有 git server；同仁比較熟悉 skill 的用法。pre-commit hook 記的是安裝當下 CLI 的絕對路徑，資料夾搬動後要重跑 install |
+| D32 | **專案起步的產出物只提醒不擋**（脈絡文件空白的部分已由 D38 取代）：脈絡文件空白、沒有架構圖（`archMap`，預設 `docs/architecture.html`）、沒設定 smoke 時，`status`、`install`、`start` 會提醒並指向對應的 playbook | 對談與設計的品質工具驗不了，硬擋只會讓 AI 填表交差 |
+| D33 | **以 skill 形式發佈**：repo 根目錄的 `SKILL.md` 讓整個資料夾可以直接複製到各 IDE 的 skill 目錄使用，不必 `git clone` 加 `npm link` | 公司內網沒有 git server；同仁比較熟悉 skill 的用法。D37 之後這個 skill 只負責「替專案安裝或升級」，裝好的專案不需要它 |
 | D35 | **AGENTS.md 區塊以兩句粗體開頭**：改任何檔案前先 `guardian start`；`guardian finish` 成功前任務不算完成。其餘流程細節排在後面 | 實測：沒有這兩句時弱模型 3/3 完全不進流程；加上後 3/3 走完。對強模型沒有額外限制 |
 | D34 | **不分強弱模型模式**：不偵測模型、不提供「弱模型模式」。適應放在工具的回傳（一次只給一個下一步、可照抄的指令、解析結果檔時容許不工整的格式），要調整時依 AI 的行為（例如同一條連續失敗）而不是依模型 | 延續 2026-11-24 的轉向。為弱模型加的硬性儀式會拖累強模型；為弱模型做的每個調整都要確認強模型沒有變差 |
+| D36 | **比對基準是任務開始時的 commit**，不是開始當下的工作區。開始前還沒提交的變更一律算進任務：`start` 列出它們、預填到宣告的範圍、記進任務日誌，並要 AI 在「不是自己剛改的」時先問使用者。動到保護路徑的先擋下請人 `trust`；SVN 專案先擋下請人 `sync`。baseline 快照保留，只供復原。實驗任務不變 | 原本這些變更被凍進 baseline，範圍比對、靜態檢查與 AI review 都看不到，但 `git add -A` 仍會把它們提交進任務。AI 先改檔才 `start` 時等於整段繞過關卡 |
+| D37 | **工具本體放進專案版控**（`.guardian/tool/`，保護路徑）。AGENTS.md 與所有輸出的指令用相對路徑 `node .guardian/tool/bin/guardian.js`；pre-commit hook 也用相對路徑。每個指令開頭檢查本機設定（hook、exclude、保護紀錄），缺了就補。全域的 `guardian` 在有複本的專案裡會轉交給複本。升級 = 拿新版重跑 install | 使用者的要求：專案安裝一次，之後任何人拉下來、用選定的 IDE 開啟，AI 就知道怎麼做，不必每個人安裝，也不必貼提示給 AI。相對路徑讓專案搬位置、換電腦、開 worktree 都不用重裝；同一個專案所有人用同一版 |
+| D38 | **脈絡文件還是空白模板時，第一次開一般任務擋下來問一次**：AI 必須問使用者「先對齊大方向，還是直接開工」。直接開工就帶 `--align=skip` 重跑，紀錄存在 `.git/guardian/`，這份工作目錄之後不再問。實驗任務不問 | install 由人執行，它的輸出 AI 看不到，原本的提醒到不了 AI。對齊只有專案一開始需要，既有專案加功能不必每次做，所以只問一次、由使用者決定 |
 
 ---
 
@@ -191,7 +198,8 @@
 - [x] 不做 Web UI 或任何需要開 port 的介面
 - [x] 不做公用 skill 的安裝與選擇（skill 目錄仍受保護，但 guardian 不負責安裝）。guardian 自己流程用的 playbook 不在此限，它們隨工具發佈、不安裝成 skill（D27）
 - [x] 不做「弱模型模式」或任何依模型切換的行為（D34）
-- [x] 不把對談與設計階段做成關卡（D32）
+- [x] 不把對談與設計階段做成關卡（D32）。D38 只是讓 AI 問使用者一次要不要做，不檢查對談的內容
+- [x] 不要求每位同仁各自安裝工具，也不靠「請使用者貼一段話給 AI」來引導（D37、D38）
 - [x] 不備份到專案外
 - [x] 不規定專案的目錄結構（沒有 `src/production`、`lab`、`archive`）
 - [x] 不向下相容舊版 `ai-guardian` 的狀態檔與設定檔
@@ -243,6 +251,14 @@
 - **舊實作是否已完全刪除？**：不適用（都是新增）。
 - **同時修掉的既有問題**：凍結工作區用的暫存 index 沒有沿用原 index 的修改時間，同一秒內修改且大小不變的檔案會被當成沒變，check 可能替舊內容發戳記。
 
+### 2026-12-18：工具跟著專案版控走；先改後 start 不再繞過關卡
+
+- **原本方向**：工具裝在每個人的電腦上（`npm link` 或 skill 目錄），hook 記絕對路徑；專案起步的引導印在 install 的輸出；任務開始前還沒提交的變更凍進 baseline、不算在任務頭上。
+- **轉向到**：D36、D37、D38。
+- **為什麼**：使用者要的使用方式是「專案 install 一次，之後任何人拉下來用選定的 IDE 開啟，AI 就知道怎麼做」。install 的輸出只有人看得到；每人各自安裝會有版本不一致與 hook 路徑失效的問題；AI 先改檔才 start 時，那些修改會躲過範圍比對與靜態檢查。
+- **放棄什麼（這些方向不該再被提議）**：在 install 的輸出附一段話請使用者貼給 AI；把整套流程做成每人各自安裝的 skill；在專案根目錄另放短的啟動檔。
+- **舊實作是否已完全刪除？**：是。hook 的絕對路徑寫法、install 結尾「請 AI 執行…」的提示、以 baseline 工作區當比對基準的邏輯都已移除。既有專案重跑一次 install 就會換成新的 hook 與複本。
+
 ---
 
 ## 待決事項（Open Questions）
@@ -264,4 +280,8 @@
 - [ ] 15. 每個任務都跑隔離審查的時間與費用成本待觀察；小任務是否需要更輕的版本。
 - [ ] 17. 同意關卡要不要提供「由人在終端機確認」的硬性模式（例如設定檔 `finish.approval: "terminal"`）。現在的 `--approved` 是 AI 轉述使用者的同意，弱模型在某些工具裡會在同一輪自己加上。硬性模式擋得住，但每個任務多一個人工步驟。
 - [ ] 18. AI 完全不照約定（不 start、不 commit）時沒有任何關卡會觸發，只有 `guardian status` 與背景巡檢的「沒有任務卻有變更」警告。是否需要更主動的提醒方式，待觀察真實使用情況。
+- [ ] 19. 工具複本在專案裡，AI 理論上可以改它來讓關卡放水。任務內的修改會被保護路徑擋下、`status` 與背景巡檢會顯示 hash 不符，但執行檢查的就是那一份程式本身（同待決事項 3，擋的不是蓄意繞過）。
+- [ ] 20. 同仁拉下別人升級過的工具複本或改過的設定檔後，本機的保護紀錄會顯示「內容被改動」，要人執行 `guardian trust` 才會消失（不影響 check）。是否改成「與已提交的內容一致就自動接受」，待觀察。
+- [ ] 21. 「脈絡文件空白時問一次」的紀錄存在各自的 `.git/` 裡，所以每位拉下專案的同仁在文件還是空白時都會各被問一次。是否要改成整個專案只問一次（需要寫進版控），待觀察。
+- [ ] 22. D36 的 SVN 路徑（有未同步變更時擋下）沒有在真的 SVN 工作目錄上測過（同待決事項 7）。
 - [ ] 16. 以 skill 形式發佈時，各 IDE 的 skill 目錄位置與是否讀取 `SKILL.md` 沒有逐一確認。

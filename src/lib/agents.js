@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { writeText } = require('./util');
+const { toProjectForm } = require('./invoke');
 
 const AGENTS_FILE = 'AGENTS.md';
 const BLOCK_BEGIN = '<!-- guardian:begin（這一段由 guardian install 維護，請勿手改） -->';
@@ -16,7 +17,8 @@ const BEGIN_RE = /<!-- guardian:begin[^>]*-->/;
 const TEMPLATE_PATH = path.join(__dirname, '..', '..', 'templates', 'agents-block.md');
 
 function renderBlock() {
-  const body = fs.readFileSync(TEMPLATE_PATH, 'utf8').replace(/\r\n/g, '\n').trim();
+  // 區塊是寫給「把專案拉下來的人的 AI」看的：指令一律用專案內那一份工具的寫法
+  const body = toProjectForm(fs.readFileSync(TEMPLATE_PATH, 'utf8').replace(/\r\n/g, '\n').trim());
   return `${BLOCK_BEGIN}\n${body}\n${BLOCK_END}`;
 }
 

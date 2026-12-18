@@ -13,6 +13,7 @@ const { changeLines } = require('../lib/report');
 const review = require('../lib/audit');
 const lab = require('../lib/lab');
 const { writeText, toPosix } = require('../lib/util');
+const { display } = require('../lib/invoke');
 
 const SHORT_SHA_LENGTH = 10;
 
@@ -41,7 +42,7 @@ function runAudit(cwd) {
     changeList: changeLines(git.diffTrees(repo, task.baseCommit, 'HEAD')),
     base: task.baseCommit.slice(0, SHORT_SHA_LENGTH),
   });
-  writeText(repo.auditBriefPath, brief);
+  writeText(repo.auditBriefPath, display(brief));
   writeText(repo.auditResultPath, review.renderResultSkeleton(tree));
   record(repo, 'audit-brief', { task: task.id, tree });
 

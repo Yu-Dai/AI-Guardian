@@ -58,9 +58,9 @@ function exists(dir, file) {
 /**
  * 已有一筆 commit 的 git 專案，並完成 guardian install。
  * 預設關掉展示關卡（finish 不必帶 --approved）與隔離審查，讓其他測試專注在各自要驗的事；
- * 要測它們時傳 approval: true、audit: true。
+ * 要測它們時傳 approval: true、audit: true；要測「脈絡文件空白時先問使用者」傳 align: true。
  */
-function installedRepo(files = { 'src/a.c': 'int a(void) { return 1; }\n', 'src/b.c': 'int b(void) { return 2; }\n' }, { approval = false, audit = false, ides = 'kilo,claude' } = {}) {
+function installedRepo(files = { 'src/a.c': 'int a(void) { return 1; }\n', 'src/b.c': 'int b(void) { return 2; }\n' }, { approval = false, audit = false, ides = 'kilo,claude', align = false } = {}) {
   const dir = tempDir();
   git(dir, 'init', '--quiet');
   git(dir, 'symbolic-ref', 'HEAD', 'refs/heads/main');
@@ -76,6 +76,8 @@ function installedRepo(files = { 'src/a.c': 'int a(void) { return 1; }\n', 'src/
   git(dir, 'commit', '--quiet', '-m', 'init');
   const res = guardian(dir, 'install', `--ides=${ides}`);
   if (res.code !== 0) throw new Error(`install 失敗：${res.all}`);
+  // 「脈絡文件空白，先問使用者」只問一次；預設當成使用者已回答過直接開工
+  if (!align) write(dir, '.git/guardian/align.json', '{"skipped":true}\n');
   return dir;
 }
 

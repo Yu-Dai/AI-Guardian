@@ -25,6 +25,7 @@ const DEFAULTS = {
     '.guardian/messages.md',
     '.guardian/checks/',
     '.guardian/playbooks/',
+    '.guardian/tool/',
   ],
   build: { command: '', timeoutSec: 600 },
   // 每項：{ name, command, level: 'host' | 'manual', timeoutSec }

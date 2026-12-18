@@ -152,10 +152,10 @@ function handleUpstream(repo, task, upstreamFlag) {
  * git 太舊（< 2.38 沒有 merge-tree --write-tree）或 baseline 與上游衝突時，退而把上游動到的路徑列為豁免。
  */
 function rebaseBaseline(repo, task, upstream, preMergeHead) {
-  const r = git.run(['merge-tree', '--write-tree', '--no-messages', task.baselineCommit, upstream], { cwd: repo.root });
+  const r = git.run(['merge-tree', '--write-tree', '--no-messages', task.baseCommit, upstream], { cwd: repo.root });
   const tree = r.stdout.trim().split(/\s/)[0];
   if (r.status === 0 && tree) {
-    task.baselineTree = tree;
+    task.compareTree = tree;
     return;
   }
   const changes = git.diffTrees(repo, preMergeHead, 'HEAD');

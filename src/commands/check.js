@@ -53,7 +53,7 @@ async function runCheck(cwd) {
 
   const tree = git.worktreeTree(repo);
   let baseTree;
-  if (task) baseTree = task.baselineTree;
+  if (task) baseTree = task.compareTree;
   else baseTree = git.hasHead(repo) ? git.treeOf(repo, 'HEAD') : git.emptyTree(repo);
   const changes = git.diffTrees(repo, baseTree, tree);
   const ctx = { repo, config, task, tree, baseTree, changes };

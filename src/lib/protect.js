@@ -40,17 +40,27 @@ function currentHashes(repo, config) {
   return hashes;
 }
 
+function hasManifest(repo) {
+  return fs.existsSync(manifestPath(repo));
+}
+
 /**
  * @param {{overwrite?: boolean, refresh?: string[]}} opts
  *   overwrite=false 只補上清單裡還沒有的項目（重複安裝不覆蓋既有紀錄）；
- *   refresh 列出的項目一律以目前內容為準（guardian 自己剛改過的東西）。
+ *   refresh 列出的項目一律以目前內容為準（guardian 自己剛改過的東西）；以 / 結尾的是整個目錄。
  */
 function recordManifest(repo, config, { overwrite = false, refresh = [] } = {}) {
   const existing = readJson(manifestPath(repo), {});
   const current = currentHashes(repo, config);
   const next = overwrite ? current : { ...current, ...existing };
   for (const key of refresh) {
-    if (current[key] !== undefined) next[key] = current[key];
+    if (key.endsWith('/')) {
+      // 整個目錄以目前內容為準：升級後不存在的檔案也從紀錄拿掉
+      for (const k of Object.keys(next)) if (k.startsWith(key)) delete next[k];
+      for (const [k, hash] of Object.entries(current)) if (k.startsWith(key)) next[k] = hash;
+    } else if (current[key] !== undefined) {
+      next[key] = current[key];
+    }
   }
   writeJson(manifestPath(repo), next);
   return next;
@@ -76,4 +86,4 @@ function fileOf(key) {
   return key === BLOCK_KEY ? agents.AGENTS_FILE : key;
 }
 
-module.exports = { BLOCK_KEY, recordManifest, verifyManifest, fileOf };
+module.exports = { BLOCK_KEY, hasManifest, recordManifest, verifyManifest, fileOf };

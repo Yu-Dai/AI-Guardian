@@ -4,6 +4,7 @@
 
 const { SCOPE_KINDS, SCOPE_LABELS } = require('./declaration');
 const { writeText, nowIso } = require('./util');
+const { display } = require('./invoke');
 
 const STATUS_LABELS = { pass: '通過', fail: '沒過', skip: '略過', pending: '未執行' };
 
@@ -68,7 +69,7 @@ function writeCheckReport(repo, data) {
     lines.push('check 之後只要再動過任何檔案，戳記就會失效，必須重跑 guardian check。', '');
   }
 
-  writeText(repo.reportPath, lines.join('\n'));
+  writeText(repo.reportPath, display(lines.join('\n')));
 }
 
 function writeConflictReport(repo, { action, files, diff }) {
@@ -90,7 +91,7 @@ function writeConflictReport(repo, { action, files, diff }) {
     '```',
     '',
   ];
-  writeText(repo.reportPath, lines.join('\n'));
+  writeText(repo.reportPath, display(lines.join('\n')));
 }
 
 module.exports = { writeCheckReport, writeConflictReport, changeLines };
