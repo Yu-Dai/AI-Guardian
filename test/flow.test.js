@@ -992,3 +992,20 @@ test('引導：install、start、status 依專案起步的進度指出下一步'
   const lab = installedRepo();
   assert.match(guardian(lab, 'start', '--lab', 'try').out, /guardian playbook lab/);
 });
+
+test('隔離審查：結果檔寫得不工整也讀得懂（結論寫在標題、粗體、清單、多行證據）', () => {
+  const { parseResult } = require('../src/lib/audit');
+  const parsed = parseResult([
+    `tree: ${'a'.repeat(40)}`,
+    '## smoke — 通過', '', '證據：test/smoke.js:9',
+    '## fallback — Fallback 有沒有確實關閉', '', '- **結論**：有問題。', '- **證據**：', '  src/config.js:12 沒有被開關包住', '  第二行',
+    '## duplicate-vars — 類似用途的多個變數', '', '結論：大概沒問題', '證據：無',
+  ].join('\n'));
+  const byId = Object.fromEntries(parsed.items.map(i => [i.id, i]));
+  assert.equal(byId.smoke.verdict, '通過');
+  assert.equal(byId.fallback.verdict, '有問題');
+  assert.match(byId.fallback.evidence, /src\/config\.js:12[\s\S]*第二行/);
+  assert.deepEqual(parsed.flagged.map(i => i.id), ['fallback']);
+  // 不是三個詞之一、或整項沒寫，都算沒填完
+  assert.deepEqual(parsed.incomplete.map(i => i.id), ['duplicate-vars', 'dual-source', 'project-doc', 'handoff']);
+});

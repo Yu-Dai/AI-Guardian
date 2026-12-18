@@ -49,12 +49,12 @@ function runAudit(cwd) {
   const resultFile = toPosix(path.relative(repo.root, repo.auditResultPath));
   console.log(`[guardian] 審查交接檔已寫好：${briefFile}`);
   console.log('  下一步：');
-  console.log('    1. 開一個隔離的審查者（subagent、子任務）。交給它的指示只有下面這一句，不要加任何說明或你的看法：');
+  console.log('    1. 開一個隔離的審查者（subagent、子任務；它必須能讀寫這個專案目錄）。交給它的指示只有下面這一句，不要加任何說明或你的看法：');
   console.log(`         讀 ${briefFile}，照裡面的指示完成審查。`);
   console.log('    2. 你的工具沒有 subagent 時：請使用者開一個新的 session，貼上同一句話。');
   console.log('    3. 審查者回報完成後，執行 guardian finish。');
   console.log(`  不要自己填 ${resultFile}：審查的價值在於審查者沒看過你的推理過程。`);
-  console.log('  審查之後只要再改任何檔案，這份結果就失效，要重跑 guardian audit。');
+  console.log('  審查之後只要再改任何進版控的檔案，這份結果就失效，要重跑 guardian audit。');
   return 0;
 }
 

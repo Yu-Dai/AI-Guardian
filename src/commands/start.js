@@ -216,7 +216,7 @@ function runStart(cwd, { flags, positional }) {
     audit(repo, 'lab-start', { task: id, branch, base: baseLabel });
     console.log(`[guardian] 實驗開始：${request.description}`);
     console.log(`  分支：${branch}（不會被合併）　基於：${baseLabel}`);
-    if (!daemon.running(repo)) console.log('  [提醒] 背景快照沒有在執行，請使用者執行 guardian daemon start。');
+    if (!daemon.running(repo)) console.log('  [提醒] 背景快照沒有在執行（不影響你繼續）。完成後請轉告使用者：可執行 guardian daemon start。');
     printNext([
       '執行 guardian playbook lab，照裡面的步驟做（不用宣告、不用 check，可以隨時 commit）',
       '把結果展示給使用者看',
@@ -250,7 +250,7 @@ function runStart(cwd, { flags, positional }) {
   console.log(`  分支：${branch}`);
   console.log(`  基於：${baseLabel}　完成後：${returnTo ? `併回 ${returnTo}` : '保留任務分支交給人'}`);
   for (const d of decisions) console.log(`  紀錄：${d.note}`);
-  if (!daemon.running(repo)) console.log('  [提醒] 背景快照沒有在執行，請使用者執行 guardian daemon start。');
+  if (!daemon.running(repo)) console.log('  [提醒] 背景快照沒有在執行（不影響你繼續）。完成後請轉告使用者：可執行 guardian daemon start。');
   if (seeded) {
     const count = seeded.modify.length + seeded.add.length + seeded.delete.length;
     console.log(`  已從實驗帶入 ${count} 個檔案的變更，宣告的範圍已先填好。`);

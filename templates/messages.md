@@ -203,11 +203,14 @@ forbidden: 不要用 git merge 或 cherry-pick 把實驗分支的內容帶進主
 title: 併回主線前，要先讓使用者看過結果
 what: 檢查都通過了，但還沒有使用者同意併回 {{target}} 的紀錄。
 why: 關卡只能確認「沒有違規」，不能確認「做出來的是使用者要的」。合併前對齊，比合併後才發現不對便宜。
-next: 向使用者展示結果：改了哪些檔案、怎麼實際試、check 報告（.guardian/report.md）的重點、還有什麼沒做、專案脈絡文件有沒有更新與理由。
-也要原樣展示隔離審查的結果，不要只挑好的講：
+next: 現在停下來，這一輪不要再執行任何指令。
+向使用者提問（用你的提問工具，或結束這一輪等他回覆）：把下面的內容給他看，並問「是否同意併回 {{target}}？」
+要給使用者看的內容：改了哪些檔案、怎麼實際試、check 報告（.guardian/report.md）的重點、還有什麼沒做、專案脈絡文件有沒有更新與理由，以及隔離審查的結果（原樣列出，不要只挑好的講）：
 {{audit}}
-使用者同意後執行 guardian finish --approved。使用者要求修改就照改，重跑 check 與 commit 後再展示一次。
-forbidden: 使用者還沒明確同意就加上 --approved。
+收到使用者的回答之後：
+  使用者同意：guardian finish --approved
+  使用者要求修改：照改，重跑 check、commit、audit 後再問一次。
+forbidden: 在收到使用者的回答之前執行 guardian finish --approved。「展示」和「執行」不能在同一個回覆裡：你自己寫出展示內容不算使用者看過，必須等到使用者真的回答。
 
 === audit-not-ready ===
 title: 還不能開始隔離審查
@@ -228,18 +231,22 @@ title: 隔離審查的結果沒有填完
 what: 以下項目缺少結論或證據（結論只能是：通過、有問題、無法判斷）：
 {{detail}}
 why: 每一項都要表態並附證據，否則無從分辨是檢查過了還是跳過了。
-next: 請審查者補完這幾項（同一個審查者，或重新開一個並給它同一句指示：讀 .guardian/audit-brief.md，照裡面的指示完成審查）。補完後執行 guardian finish。
-forbidden: 不要自己替審查者填上結論。
+next: 重新開一個審查者，交給它的指示只有這一句：
+  讀 .guardian/audit-brief.md，把 .guardian/audit-result.md 裡還沒填的項目補完。
+審查者回報完成後，由你執行 guardian finish。
+forbidden: 不要自己替審查者填上結論；不要叫審查者執行 guardian finish 或任何 guardian 指令。
 
 === finish-audit-findings ===
 title: 隔離審查發現需要使用者決定的項目
 what: 以下項目的結論是「有問題」或「無法判斷」：
 {{detail}}
 why: guardian 不判斷審查內容的對錯，這些要由使用者決定：現在修，還是接受並記錄。
-next: 把上面的內容原樣給使用者看，問他要怎麼處理。
+next: 現在停下來，這一輪不要再執行任何指令。
+向使用者提問（用你的提問工具，或結束這一輪等他回覆）：把上面的內容原樣給他看，並問「要現在修，還是接受現狀？」
+收到使用者的回答之後：
   要修：照使用者的意思修改 → guardian check → commit → guardian audit（重新審查）→ guardian finish。
   使用者接受現狀：guardian finish --approved（會記入任務日誌）。
-forbidden: 使用者還沒明確回答就加上 --approved；不要修改審查結果檔讓它變成通過。
+forbidden: 在收到使用者的回答之前執行 guardian finish --approved；不要修改審查結果檔讓它變成通過。
 
 === finish-dirty ===
 title: 工作目錄不乾淨，不能收尾

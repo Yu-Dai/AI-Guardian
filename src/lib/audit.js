@@ -26,7 +26,9 @@ const ITEMS = [
   { id: 'project-doc', title: '專案脈絡文件有沒有過時' },
   { id: 'handoff', title: '只憑文件能不能接手' },
 ];
-const SECTION_RE = /^##\s+([\w-]+)/;
+const SECTION_RE = /^##\s+([\w-]+)(.*)$/;
+// 有的審查者會把結論直接寫在標題後面（「## smoke — 通過」）而不是「結論：」那一行
+const HEADING_VERDICT_RE = new RegExp(`[—\\-:：]\\s*(${VERDICTS.join('|')})\\s*$`);
 const TREE_RE = /^tree[:：]\s*([0-9a-f]{40,64})\s*$/m;
 const VERDICT_RE = /^結論[:：]\s*(.*)$/;
 const EVIDENCE_RE = /^證據[:：]\s*(.*)$/;
@@ -100,7 +102,8 @@ function parseResult(text) {
   for (const raw of text.split(/\r?\n/)) {
     const section = raw.match(SECTION_RE);
     if (section) {
-      current = { verdict: '', evidence: '' };
+      const inHeading = section[2].replace(/\*\*/g, '').match(HEADING_VERDICT_RE);
+      current = { verdict: inHeading ? inHeading[1] : '', evidence: '' };
       found[section[1]] = current;
       field = null;
       continue;

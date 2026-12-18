@@ -1,19 +1,21 @@
 ## guardian 工作流程
 
-這個專案用 guardian 管理 AI 任務。只要任務會修改檔案，就照下面的流程。guardian 不限制你能用的指令，只檢查結果並留快照。
+**修改任何檔案之前，先執行 `guardian start "<任務描述>"`。沒有例外，再小的修改也一樣。**
+**`guardian finish` 成功之前，任務不算完成，不要向使用者回報完成。**
+
+這個專案用 guardian 管理 AI 任務。它不限制你能用的指令，只檢查結果並留快照。
+你不必背流程：每個 guardian 指令的輸出都會告訴你下一步，照做即可。輸出提到 `guardian playbook <名稱>` 時，執行它並照內容做。不確定現在在哪一步時執行 `guardian status`。
 
 ### 一般任務
 
 1. `guardian start "<任務描述>"`：建立任務分支與 baseline。
-2. 打開 `.guardian/current-task.md`，填完「範圍、入口、驗證方式、不做什麼」再動工。
+2. 讀專案脈絡文件，再打開 `.guardian/current-task.md`，填完「範圍、入口、驗證方式、不做什麼」，然後才動工。
 3. 只改宣告範圍內的檔案。範圍不夠時：`guardian scope <modify|add|delete> <路徑...> --reason="<理由>"`。
 4. `guardian check`：沒過就照訊息修正後重跑，直到通過。
 5. `git add -A` 後 `git commit`。check 之後只要再動過檔案，就要重跑 check。
-6. `guardian audit`：照它印出的步驟，開一個隔離的審查者（subagent；工具不支援就請使用者開新 session）。不要自己填審查結果。
-7. 在 `.guardian/current-task.md` 填「完成摘要」，執行 `guardian finish`。
-   finish 會要求你先向使用者展示結果並取得同意，再帶 `--approved` 重跑。
-
-不必背下整個流程：每個指令的輸出都會告訴你下一步。輸出提到 `guardian playbook <名稱>` 時，執行它並照內容做。
+6. 在 `.guardian/current-task.md` 填「完成摘要」（這個檔案不進版控，填它不用重跑 check）。
+7. `guardian audit`：照它印出的步驟，開一個隔離的審查者（subagent；工具不支援就請使用者開新 session）。不要自己填審查結果。
+8. `guardian finish`。它會要求你先向使用者展示結果並取得同意，再帶 `--approved` 重跑。
 
 ### 實驗任務
 

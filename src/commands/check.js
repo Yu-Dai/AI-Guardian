@@ -117,7 +117,7 @@ async function runCheck(cwd) {
   } else if (task) {
     console.log('  下一步：git add -A && git commit -m "<訊息>"（之後再動任何檔案都要重跑 check）');
     console.log(config.audit.enabled
-      ? '  commit 之後：guardian audit（產生交接檔，交給隔離的審查者）'
+      ? '  commit 之後：在 .guardian/current-task.md 填「完成摘要」，再執行 guardian audit（產生交接檔，交給隔離的審查者）'
       : '  commit 之後：填完成摘要，執行 guardian finish');
   } else {
     console.log('  提醒：目前沒有任務，commit 仍會被擋。要讓 AI 提交請先 guardian start。');
