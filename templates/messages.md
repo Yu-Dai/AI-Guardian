@@ -195,7 +195,7 @@ forbidden: 不要把產物加入版控來過關。
 title: 沒有進行中的任務，不能 commit
 what: 這個目錄沒有跑過 guardian start。
 why: 沒有任務就沒有宣告與 baseline，無法知道這次 commit 改了什麼。
-next: 執行 guardian start "<任務描述>"（目前未 commit 的改動會被記入 baseline，不會遺失），再依流程 check → commit。
+next: 執行 guardian start "<任務描述>"（目前未 commit 的改動會算進這個任務，不會遺失），再依流程 check → commit。
 使用者本人要直接 commit 時，請使用者在終端機執行 guardian bypass。
 forbidden: 不要使用 git commit --no-verify；finish 會逐筆檢查，繞過只是把阻擋延後。
 
