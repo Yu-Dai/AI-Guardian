@@ -5,6 +5,8 @@
  * 所以幾乎不花時間；耗時的 smoke 與 AI review 都在 check。
  */
 
+const fs = require('fs');
+const path = require('path');
 const git = require('../lib/git');
 const { locate } = require('../lib/repo');
 const { loadConfig, MODE_DEV } = require('../lib/config');
@@ -29,6 +31,8 @@ function runHook(cwd, { positional }) {
   if (stamp && stamp.bypass) return 0;
 
   const task = readTask(repo);
+  // 沒有任務卻在合併中：是使用者自己 git pull 或 git merge 後解衝突的 commit
+  if (!task && fs.existsSync(path.join(repo.gitDir, 'MERGE_HEAD'))) throw new Blocked('commit-merge-no-task');
   if (!task) throw new Blocked('commit-no-task');
   // 實驗任務可以自由 commit：它的分支不會被合併，進主線前還要轉正走完整關卡
   if (task.kind === 'lab') return 0;

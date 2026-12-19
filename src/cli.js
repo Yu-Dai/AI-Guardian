@@ -65,10 +65,11 @@ const COMMANDS = {
 
 /** 以專案內的複本執行時，印出的指令都用專案內的寫法；本機缺的設定（剛把專案拉下來）順手補上。 */
 function prepare(cwd) {
+  // 還沒有本機 git 時（SVN 專案剛 checkout）也要轉：「還沒安裝」的訊息才會指向專案內的那一份
+  if (invoke.runningAsProjectCopy()) invoke.enableProjectForm();
   const { locate } = require('./lib/repo');
   const repo = locate(cwd);
   if (!repo) return;
-  if (invoke.runningFromProject(repo.root)) invoke.enableProjectForm();
   const config = require('./lib/config').loadConfig(repo, { optional: true });
   if (!config) return;
   const fixed = require('./lib/localsetup').ensureLocal(repo, config);

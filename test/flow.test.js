@@ -1126,3 +1126,51 @@ test('指令寫法的轉換涵蓋 CLI 的每一個指令', () => {
   const once = invoke.toProjectForm('guardian start "x"');
   assert.equal(invoke.toProjectForm(once), once, '轉過的不可再轉');
 });
+
+test('SVN 專案：install 提示要加進 SVN 的檔案；同仁 checkout 後用專案內的工具各自安裝一次', () => {
+  const first = tempDir('svn-first');
+  fs.mkdirSync(path.join(first, '.svn'));
+  write(first, 'main.c', 'int main(void) { return 0; }\n');
+  const install = guardian(first, 'install', '--ides=claude');
+  assert.equal(install.code, 0, install.all);
+  assert.match(install.out, /svn add "AGENTS\.md"/);
+  assert.match(install.out, /svn add "\.guardian"/);
+  assert.match(install.out, /svn add "CLAUDE\.md"/);
+  assert.match(install.out, /每位同仁 checkout 後要各自執行一次/);
+
+  // 同仁 checkout：有規則與工具，沒有本機 git
+  const mate = tempDir('svn-mate');
+  fs.cpSync(first, mate, { recursive: true, filter: src => path.basename(src) !== '.git' });
+  const projectBin = path.join(mate, '.guardian', 'tool', 'bin', 'guardian.js');
+  const run = (...args) => spawnSync(process.execPath, [projectBin, ...args], { cwd: mate, encoding: 'utf8' });
+  const blocked = run('start', 'x');
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /node \.guardian\/tool\/bin\/guardian\.js install/);
+  assert.match(blocked.stderr, /每位同仁 checkout 之後都要各自執行一次/);
+
+  const mateInstall = run('install');
+  assert.equal(mateInstall.status, 0, mateInstall.stdout + mateInstall.stderr);
+  assert.match(mateInstall.stdout, /IDE：Claude Code/, '沿用設定檔裡選好的 IDE');
+  spawnSync('git', ['config', 'user.name', 'mate'], { cwd: mate });
+  spawnSync('git', ['config', 'user.email', 'mate@example.com'], { cwd: mate });
+  const start = run('start', 'x', '--align=skip');
+  assert.equal(start.status, 0, start.stdout + start.stderr);
+});
+
+test('使用者自己 git merge 解衝突後的 commit：擋下並指出要先 bypass', () => {
+  const dir = installedRepo();
+  const commit = (...args) => git(dir, 'commit', '--quiet', '--no-verify', ...args);
+  git(dir, 'checkout', '--quiet', '-b', 'other');
+  write(dir, 'src/a.c', 'int a(void) { return 2; }\n');
+  commit('-am', 'other');
+  git(dir, 'checkout', '--quiet', 'main');
+  write(dir, 'src/a.c', 'int a(void) { return 3; }\n');
+  commit('-am', 'mine');
+  assert.notEqual(git(dir, 'merge', 'other').code, 0, '應該衝突');
+  write(dir, 'src/a.c', 'int a(void) { return 4; }\n');
+  git(dir, 'add', '-A');
+  const blocked = git(dir, 'commit', '--quiet', '-m', 'merge');
+  assert.notEqual(blocked.code, 0);
+  assert.match(blocked.err, /合併的 commit/);
+  assert.match(blocked.err, /guardian\.js bypass --reason/);
+});

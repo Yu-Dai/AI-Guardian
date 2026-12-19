@@ -284,6 +284,7 @@
         <li>不覆蓋 <code>AGENTS.md</code>、<code>CLAUDE.md</code> 裡你原有的內容，只加自己那一段或那一行。</li>
         <li>不改任何 IDE 的權限或指令設定。</li>
         <li>不啟動背景程序，不在專案外建立任何東西。</li>
+        <li>SVN 專案：本機 git 不進 SVN，每位同仁 checkout 後要用專案內的工具各自 install 一次；install 會列出要 <code>svn add</code> 的檔案。</li>
         <li>升級：拿新版工具在專案重跑一次 install，它會換掉 <code>.guardian/tool/</code> 並提交，其他人拉下來就是新版。</li>
         <li>重複執行只補缺少的；可以用來加選 IDE。</li>
         <li>已有別的 pre-commit hook 時不覆蓋，改為提示你手動加一行。</li>

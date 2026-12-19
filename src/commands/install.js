@@ -208,6 +208,32 @@ function initialCommit(repo, env, report) {
   report.push(`現有內容記成 main 的第一筆 commit（${message}）`);
 }
 
+/**
+ * SVN 專案：guardian 寫進專案的檔案要由人加進 SVN，同仁 checkout 後才有。
+ * 問得到 svn 就只列還沒加入的；問不到（沒有 svn 指令）就全部列出。
+ */
+function printSvnTodo(repo, config) {
+  const candidates = [
+    agents.AGENTS_FILE,
+    '.guardian',
+    ...(config.projectDoc ? [config.projectDoc] : []),
+    ...config.ides.map(k => IDES[k].pointer && IDES[k].pointer.file).filter(Boolean),
+  ].filter(f => fs.existsSync(path.join(repo.root, f)));
+  const res = spawnSync('svn', ['status', '--depth=empty', '--', ...candidates], {
+    cwd: repo.root, encoding: 'utf8', timeout: SVN_TIMEOUT_MS, windowsHide: true,
+  });
+  const known = res.status === 0;
+  const pending = known
+    ? candidates.filter(f => res.stdout.split(/\r?\n/).some(l => l.startsWith('?') && toPosix(l.slice(1).trim()) === f))
+    : candidates;
+  if (pending.length) {
+    console.log(`  SVN：以下${known ? '還沒加入 SVN' : '若還沒加入 SVN'}，請你加入並 svn commit，同仁 checkout 後才有規則與工具：`);
+    for (const f of pending) console.log(`    svn add "${f}"`);
+  }
+  console.log('  SVN：.git 不進 SVN，所以每位同仁 checkout 後要各自執行一次 guardian install（用專案內的這一份即可）。');
+  console.log('  SVN：.git、.guardian/current-task.md、.guardian/report.md、.guardian/audit-brief.md、.guardian/audit-result.md 不要加進 SVN。');
+}
+
 async function askIdes() {
   console.log('要支援哪些 IDE／工具？（可複選，用逗號分隔，例如 1,2）');
   IDE_KEYS.forEach((key, i) => {
@@ -252,7 +278,8 @@ async function runInstall(cwd, { flags }) {
   if (!MODES.includes(mode)) throw new Error(`--mode 必須是 ${MODES.join(' 或 ')}`);
 
   const env = detectEnvironment(cwd);
-  const previousConfig = env.createdGit ? null : readJson(path.join(env.root, CONFIG_FILE));
+  // SVN 專案由同仁 checkout 下來時沒有本機 git，但設定檔已經在：沿用裡面選好的 IDE
+  const previousConfig = readJson(path.join(env.root, CONFIG_FILE));
   const ides = await resolveIdes(flags, (previousConfig && previousConfig.ides) || []);
 
   const report = [];
@@ -303,7 +330,7 @@ async function runInstall(cwd, { flags }) {
   console.log(`  環境：${ENV_LABELS[env.kind]}　模式：${config.mode}　IDE：${config.ides.length ? config.ides.map(k => IDES[k].label).join('、') : '（未指定，只寫 AGENTS.md）'}`);
   if (report.length === 0) console.log('  沒有需要補的項目（已安裝過）。');
   for (const line of report) console.log(`  - ${line}`);
-  if (env.kind === ENV_SVN) console.log('  提醒：.git 與 .guardian/current-task.md 不要加進 SVN。');
+  if (env.kind === ENV_SVN) printSvnTodo(repo, config);
   if (!config.ides.length) console.log(`  要加選 IDE：guardian install --ides=<${IDE_KEYS.join('|')}>（可用逗號複選）`);
   if (projectDoc && projectDocState(repo.root, projectDoc) === STATE_UNFILLED) {
     console.log(`  ${projectDoc} 還是空白模板：AI 第一次開任務時會先問你，要先對齊專案大方向還是直接開工。`);

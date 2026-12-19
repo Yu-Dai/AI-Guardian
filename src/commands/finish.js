@@ -447,6 +447,7 @@ function runFinish(cwd, { flags }) {
     console.log('    svn commit');
   } else if (merged) {
     console.log(`    git push（分支 ${task.returnTo}）`);
+    console.log('    push 被拒絕（遠端有新變更）時：由使用者 git pull 再 push。需要手動解衝突的話，commit 前先執行 guardian bypass --reason="<理由>"。');
   } else {
     console.log(`    git push -u origin ${task.branch}${config.finish.mode === FINISH_PR ? '，然後開 PR' : ''}`);
   }

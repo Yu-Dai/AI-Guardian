@@ -12,6 +12,7 @@ title: 這個資料夾還沒有安裝 guardian
 what: 找不到 git repo 或 .guardian/config.json。
 why: 所有關卡都靠安裝時建立的本機 git 與設定檔運作。
 next: 請使用者在專案資料夾執行 guardian install，完成後再重跑剛才的指令。
+SVN 專案的本機 git 不進 SVN，所以每位同仁 checkout 之後都要各自執行一次。
 forbidden: 不要自己 git init，也不要手動建立 .guardian 內的檔案。
 
 === human-only ===
@@ -79,7 +80,10 @@ title: 本機與上游已分歧，無法直接更新到最新版
 what: 分支 {{branch}} 無法快轉到 {{upstream}}：
 {{detail}}
 why: 本機有上游沒有的變更，硬合併可能產生衝突，這要由人處理。
-next: 停手，向使用者回報上面的訊息。使用者處理完後再重跑 guardian start。
+next: 停手，向使用者回報上面的訊息，並轉告建議的做法：
+  1. 使用者在 {{branch}} 執行 git pull，把遠端的變更併進來（需要手動解衝突時，commit 前先執行 guardian bypass --reason="<理由>"）
+  2. 使用者 git push
+  3. 再請 AI 重跑 guardian start
 forbidden: 不要自己執行 git pull、git merge、git rebase、git reset。
 
 === no-task ===
@@ -198,6 +202,14 @@ why: 沒有任務就沒有宣告與 baseline，無法知道這次 commit 改了�
 next: 執行 guardian start "<任務描述>"（目前未 commit 的改動會算進這個任務，不會遺失），再依流程 check → commit。
 使用者本人要直接 commit 時，請使用者在終端機執行 guardian bypass。
 forbidden: 不要使用 git commit --no-verify；finish 會逐筆檢查，繞過只是把阻擋延後。
+
+=== commit-merge-no-task ===
+title: 這是合併的 commit，要由使用者確認
+what: 目前正在合併（git pull 或 git merge 之後解衝突），而且沒有進行中的任務。
+why: 合併與解衝突由人處理；guardian 無法替這份內容跑關卡，所以要人明確放行。
+next: 如果你是 AI：停手，向使用者回報。
+如果你是使用者：在終端機執行 guardian bypass --reason="<例如：git pull 後手動解衝突>"，再 git commit。
+forbidden: 不要使用 git commit --no-verify，AI 不要自己解衝突或執行 guardian bypass。
 
 === commit-no-stamp ===
 title: 還沒通過 check，不能 commit
@@ -352,7 +364,11 @@ forbidden: 不要用 git worktree remove 或直接刪除資料夾。
 title: 本機與遠端分歧，停手交給人
 what: 目標分支 {{target}} 和上游 {{upstream}} 已分歧：本機多 {{ahead}} 筆、遠端多 {{behind}} 筆。
 why: 有人直接改過本機的目標分支，要怎麼整併必須由人決定。
-next: 停手，向使用者回報。任務分支 {{branch}} 的內容都還在，不會遺失。
+next: 停手，向使用者回報。任務分支 {{branch}} 的內容都還在，不會遺失。轉告建議的做法：
+  1. 使用者執行 git checkout {{target}}，再 git pull 把遠端的變更併進來（需要手動解衝突時，commit 前先執行 guardian bypass --reason="<理由>"）
+  2. 使用者執行 git checkout {{branch}} 回到任務分支
+  3. 再請 AI 重跑 guardian finish
+之後做完一個任務就 push，可以避免本機累積未送出的內容。
 forbidden: 不要自己執行 git pull、git rebase、git reset、git push。
 
 === sync-not-allowed ===

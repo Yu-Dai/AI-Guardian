@@ -40,6 +40,11 @@ function runningFromProject(root) {
   return realpath(SOURCE_ROOT) === realpath(path.join(root, TOOL_DIR));
 }
 
+/** 目前執行的程式是不是某個專案裡的複本（不論那個專案的本機 git 建好了沒）。 */
+function runningAsProjectCopy() {
+  return realpath(SOURCE_ROOT).split(path.sep).slice(-2).join('/') === TOOL_DIR;
+}
+
 /** 之後所有印到終端機的文字，指令都轉成專案內的寫法。 */
 function enableProjectForm() {
   if (projectForm) return;
@@ -52,5 +57,5 @@ function enableProjectForm() {
 
 module.exports = {
   TOOL_DIR, TOOL_PARTS, PROJECT_BIN, PROJECT_INVOKE, SOURCE_ROOT, COMMANDS,
-  toProjectForm, display, runningFromProject, enableProjectForm, realpath,
+  toProjectForm, display, runningFromProject, runningAsProjectCopy, enableProjectForm, realpath,
 };

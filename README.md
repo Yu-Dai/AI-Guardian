@@ -17,6 +17,8 @@ npm link          # 註冊 guardian 指令；不想 link 就用 node <路徑>/bi
 
 上面這一步只有「替專案安裝或升級的那個人」需要做。install 會把工具本體複製進專案的 `.guardian/tool/` 並提交；之後任何人把專案拉下來、用安裝時選的 IDE 開啟，AI 讀到 `AGENTS.md` 就會直接執行 `node .guardian/tool/bin/guardian.js <指令>`，不必安裝任何東西。每個人本機才有的 pre-commit hook 與紀錄，會在第一次執行指令時自動補上。
 
+SVN 專案例外：本機 git 不進 SVN，所以每位同仁 checkout 之後要各自執行一次 `node .guardian/tool/bin/guardian.js install`（工具已在專案裡，不必另外取得）。第一個安裝的人要照 install 印出的清單把 `AGENTS.md`、`.guardian` 等加進 SVN。
+
 本文件以下把指令簡寫成 `guardian <指令>`；沒有 `npm link` 的人在專案根目錄用 `node .guardian/tool/bin/guardian.js <指令>`，兩者執行的都是專案內的那一份。
 
 也可以當成 skill 使用：把整個資料夾複製到你 IDE 的 skill 目錄，資料夾裡的 `SKILL.md` 會告訴 AI 怎麼替專案安裝。
