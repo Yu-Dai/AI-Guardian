@@ -339,7 +339,8 @@ async function runInstall(cwd, { flags }) {
     console.log(`  ${projectDoc} 還是空白模板：AI 第一次開任務時會先問你，要先對齊專案大方向還是直接開工。`);
   }
   console.log('  背景快照：guardian daemon start（每台電腦各自執行，重開機後要再執行一次）');
-  console.log('  下一步：把這次的 commit 送出。之後任何人拉下專案、用上面選的 IDE 開啟，直接告訴 AI 要做什麼即可，不必再安裝。');
+  // 不催促送出：專案可能只在本機，要不要送、什麼時候送由使用者決定
+  console.log('  安裝已提交在本機，不必另外送出。日後這個專案送出時會一起帶出去；拉下專案的人用上面選的 IDE 開啟，直接告訴 AI 要做什麼即可，不必再安裝。');
   // 安裝常常是 AI 代為執行的，而 IDE 多半在 session 開始時才載入 AGENTS.md：規則直接印在這裡，它才看得到
   console.log('');
   console.log('  給 AI（這次安裝如果是你執行的）：這個專案從現在起由 guardian 管理，包含目前這個 session。');
