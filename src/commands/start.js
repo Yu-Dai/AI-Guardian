@@ -24,6 +24,8 @@ const { writeText, writeJson, readJson, nowIso } = require('../lib/util');
 const { matchesAny } = require('../lib/match');
 const { display } = require('../lib/invoke');
 const { projectDocState, STATE_UNFILLED } = require('../lib/projectdoc');
+const { alignOpening } = require('../lib/playbook');
+const { MODE_DEV } = require('../lib/config');
 
 const BASE_LATEST = 'latest';
 const BASE_CURRENT = 'current';
@@ -120,8 +122,8 @@ function createBranch(repo, prefix, slug, stamp) {
 const alignPath = repo => path.join(repo.sharedDir, 'align.json');
 
 /**
- * 專案脈絡文件還是空白模板時，第一次開一般任務先擋下來，讓 AI 問使用者要不要先對齊大方向。
- * 使用者選擇直接開工（--align=skip）就記下來，這份工作目錄之後不再問。
+ * 專案脈絡文件還是空白模板時，第一次開一般任務先擋下來，引導 AI 找使用者對齊大方向。
+ * 使用者明確表示不需要（--align=skip）就記下來，這份工作目錄之後不再擋。
  * @returns {object|null} 這次記下的決定
  */
 function resolveAlign(repo, config, request) {
@@ -129,10 +131,11 @@ function resolveAlign(repo, config, request) {
   if (projectDocState(repo.root, config.projectDoc) !== STATE_UNFILLED) return null;
   if (readJson(alignPath(repo))) return null;
   if (request.align !== ALIGN_SKIP) {
-    throw new Blocked('start-doc-unfilled', { doc: config.projectDoc, description: request.description });
+    const opening = alignOpening(repo.root).map(l => `  ${l}`).join('\n');
+    throw new Blocked('start-doc-unfilled', { doc: config.projectDoc, description: request.description, opening });
   }
   writeJson(alignPath(repo), { skipped: true, at: nowIso() });
-  return { at: nowIso(), topic: 'align', note: `${config.projectDoc} 還是空白模板，使用者決定先不對齊、直接開工` };
+  return { at: nowIso(), topic: 'align', note: `${config.projectDoc} 還是空白模板，使用者表示不需要對齊、直接開工` };
 }
 
 function changeList(changes) {
@@ -349,7 +352,14 @@ function runStart(cwd, { flags, positional }) {
   }
   const docUnfilled = config.projectDoc && projectDocState(repo.root, config.projectDoc) === STATE_UNFILLED;
   if (docUnfilled) {
-    console.log(`  [提醒] ${config.projectDoc} 還是空白模板（使用者已決定先不填）。之後要補：guardian playbook align`);
+    console.log(`  [提醒] ${config.projectDoc} 還是空白模板（使用者表示先不填）。之後要補：guardian playbook align`);
+  }
+  // 專案起步時該有、但工具無法強制的東西：缺了只提醒，不擋這個任務
+  if (config.mode === MODE_DEV && !(config.smoke || []).length) {
+    console.log('  [提醒] 還沒有設定 smoke test（check 的第 5 關會略過）。這個任務做完後向使用者提議補上：guardian playbook debug-system');
+  }
+  if (config.archMap && !fs.existsSync(path.join(repo.root, config.archMap))) {
+    console.log(`  [提醒] 還沒有架構圖（${config.archMap}）。這個任務做完後向使用者提議補上：guardian playbook arch-map`);
   }
   printNext([
     ...(config.projectDoc && !docUnfilled ? [`讀 ${config.projectDoc}${config.archMap && fs.existsSync(path.join(repo.root, config.archMap)) ? ` 與 ${config.archMap}` : ''}`] : []),

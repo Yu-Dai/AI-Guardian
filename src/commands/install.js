@@ -23,6 +23,7 @@ const { IDES, IDE_KEYS, parseSelection, ensurePointer } = require('../lib/ide');
 const { readJson, writeJson, writeText, toPosix } = require('../lib/util');
 const invoke = require('../lib/invoke');
 const { ensureExcludes, ensureHook } = require('../lib/localsetup');
+const { alignOpening } = require('../lib/playbook');
 const { ensureProjectDoc, projectDocState, STATE_UNFILLED } = require('../lib/projectdoc');
 
 const TEMPLATES_DIR = path.join(__dirname, '..', '..', 'templates');
@@ -335,8 +336,9 @@ async function runInstall(cwd, { flags }) {
   for (const line of report) console.log(`  - ${line}`);
   if (env.kind === ENV_SVN) printSvnTodo(repo, config);
   if (!config.ides.length) console.log(`  要加選 IDE：guardian install --ides=<${IDE_KEYS.join('|')}>（可用逗號複選）`);
-  if (projectDoc && projectDocState(repo.root, projectDoc) === STATE_UNFILLED) {
-    console.log(`  ${projectDoc} 還是空白模板：AI 第一次開任務時會先問你，要先對齊專案大方向還是直接開工。`);
+  const docUnfilled = projectDoc && projectDocState(repo.root, projectDoc) === STATE_UNFILLED;
+  if (docUnfilled) {
+    console.log(`  ${projectDoc} 還是空白模板：動工前 AI 會先找你對齊專案大方向（想開發什麼、使用者旅程、環境）。`);
   }
   console.log('  背景快照：guardian daemon start（每台電腦各自執行，重開機後要再執行一次）');
   // 不催促送出：專案可能只在本機，要不要送、什麼時候送由使用者決定
@@ -347,6 +349,11 @@ async function runInstall(cwd, { flags }) {
   console.log('    1. 現在就讀 AGENTS.md 裡「guardian 工作流程」那一段。');
   console.log('    2. 之後修改任何檔案之前，先執行 guardian start "<任務描述>"，再小的修改、和使用者討論完才動工也一樣。');
   console.log('    3. guardian finish 成功之前，任務不算完成，不要向使用者回報完成。');
+  if (docUnfilled) {
+    console.log(`    4. ${projectDoc} 還是空白模板：現在就找使用者對齊專案大方向。執行 guardian playbook align 照步驟做，第一步是向使用者提問：`);
+    for (const line of alignOpening(repo.root)) console.log(`         ${line}`);
+    console.log('       使用者自己明確表示不需要對齊時（例如這是既有專案，只是要加功能）才跳過。');
+  }
   return 0;
 }
 

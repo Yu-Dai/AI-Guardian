@@ -36,4 +36,17 @@ function load(root, name) {
   return { name, text: fs.readFileSync(path.join(BUILTIN_DIR, name + EXT), 'utf8'), overridden: false };
 }
 
-module.exports = { names, load, titleOf };
+/**
+ * align playbook 的開場白：檔案裡第一段引言（> 開頭的連續幾行）。
+ * install 與 start 要 AI 找使用者對齊時直接印出來；內容只寫在 playbook 一處，專案覆寫 playbook 就跟著變。
+ * @returns {string[]} 沒有引言（專案覆寫時拿掉了）回傳空陣列
+ */
+function alignOpening(root) {
+  const lines = load(root, 'align').text.split(/\r?\n/);
+  const start = lines.findIndex(l => /^\s*>/.test(l));
+  if (start === -1) return [];
+  const end = lines.findIndex((l, i) => i > start && !/^\s*>/.test(l));
+  return lines.slice(start, end === -1 ? undefined : end).map(l => l.replace(/^\s*>\s?/, ''));
+}
+
+module.exports = { names, load, titleOf, alignOpening };

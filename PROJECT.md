@@ -54,7 +54,7 @@
 ### 流程
 
 ```
-專案起步（一次）：install（人）→ 第一次 start 擋下，AI 問使用者要不要先對齊 → playbook align（對談）→ debug-system → arch-map → 實驗（lab）→ project-doc
+專案起步（一次）：install → AI 主動找使用者對齊（install 的輸出引導；第一次 start 擋下當後備）→ playbook align（對談）→ debug-system → arch-map → 實驗（lab）→ project-doc
 
 每個任務：start → AI 動工 → check（沒過回去改）→ commit（只驗戳記）
         → audit（隔離審查者填結果）→ finish（使用者同意後併回、寫日誌）→ 同仁送出（git push / svn commit）
@@ -209,6 +209,7 @@
 | D40 | **工具複本與 skill 的 `scripts/` 各帶一個宣告 CommonJS 的 `package.json`** | 專案自己的 `package.json` 宣告 `"type": "module"` 時，沒有它 Node 會把工具當成 ESM 而無法執行 |
 | D41 | **`--approved` 要先被要求過才算數**：`finish` 因為展示關卡或審查發現而擋下時，記下當時 HEAD 的 tree；之後帶 `--approved` 且 tree 相同才生效。第一次就帶，或擋下之後內容又改過，都當成沒帶並說明原因 | 實測弱模型會跳過「先 finish 看要求」直接帶 `--approved`。這擋不住同一輪裡連續下兩次指令（待決事項 17），但至少保證 AI 看過「現在停下來問使用者」的訊息 |
 | D42 | **不假設 IDE 會替 AI 載入 AGENTS.md**。入口規則放在三個 AI 一定會經過的地方：skill 的 `description`（IDE 每個 session 都會放進上下文）直接寫出「有 `.guardian/` 就先執行 start」與完整指令；install 的輸出結尾有一段「給 AI」的規則；`SKILL.md` 的安裝步驟最後要求立刻讀 AGENTS.md，並明講目前這個 session 也適用 | 實機測試：AI 用 skill 安裝後，在同一個 session 討論完做法就直接改檔，沒有進流程。安裝當下 AGENTS.md 才產生，IDE 沒有載入；Kilo Code 似乎要到第一次讀檔才載入。這仍是約定不是強制（待決事項 18） |
+| D43 | **脈絡文件空白時直接引導 AI 找使用者對齊，不問「要不要對齊」**（修正 D38）。install 的輸出與第一次 `start` 的擋下訊息都要 AI 執行 `playbook align`，並印出開場白（「你想要開發些什麼？請描述你心中的使用者旅程…」加一個例子）。開場白只寫在 align playbook 的第一段引言，程式從那裡取用。使用者自己明確表示不需要時才用 `--align=skip`。另外 `start` 在缺 smoke test 或架構圖時各提醒一行，不擋。安裝後不再催促 push | 使用者的要求：問「要不要」會讓 AI 與使用者都傾向跳過；專案可能只在本機，送出的時機由使用者決定。不另外做「開發流程 playbook」讓 AI 開工前讀：實測弱模型讀過的東西隔一段對話就守不住，有效的是每個指令當下的輸出 |
 
 ---
 

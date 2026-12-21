@@ -72,7 +72,7 @@ function runStatus(cwd, { flags }) {
   console.log(`  最近快照：${status.lastSnapshot ? `${status.lastSnapshot.at}（${status.lastSnapshot.label}）` : '（無）'}`);
   console.log(`  背景快照：${status.daemon ? `執行中（pid ${status.daemon.pid}）` : '沒有在執行（guardian daemon start）'}`);
   if (status.projectDoc && status.projectDoc.state === STATE_UNFILLED) {
-    console.log(`  [提醒] ${status.projectDoc.file} 還是空白模板：請 AI 執行 guardian playbook align，和你對談後填寫。`);
+    console.log(`  [提醒] ${status.projectDoc.file} 還是空白模板：請 AI 執行 guardian playbook align，找你對齊專案大方向後填寫。`);
   }
   if (status.projectDoc && status.projectDoc.state === STATE_MISSING) {
     console.log(`  [提醒] 找不到 ${status.projectDoc.file}：執行 guardian install 可重新建立模板。`);

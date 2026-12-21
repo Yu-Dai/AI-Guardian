@@ -979,7 +979,9 @@ test('Fallback 開關：正式階段（allowed）不檢查；登記的開關檔�
 test('引導：install、start、status 依專案起步的進度指出下一步', () => {
   const dir = tempDir('fresh');
   const install = guardian(dir, 'install', '--ides=kilo');
-  assert.match(install.out, /第一次開任務時會先問你/);
+  assert.match(install.out, /動工前 AI 會先找你對齊專案大方向/);
+  assert.match(install.out, /你想要開發些什麼？請描述一下你心中的使用者旅程/);
+  assert.doesNotMatch(install.out, /還是直接開工/, '不問「要不要對齊」，直接引導對齊');
   assert.match(install.out, /不必再安裝/);
   assert.match(install.out, /給 AI（這次安裝如果是你執行的）/);
   assert.match(install.out, /修改任何檔案之前，先執行 node \.guardian\/tool\/bin\/guardian\.js start/);
@@ -996,11 +998,15 @@ test('引導：install、start、status 依專案起步的進度指出下一步'
   const asked = guardian(dir, 'start', 'first');
   assert.equal(asked.code, 1);
   assert.match(asked.all, /向使用者提問/);
+  assert.match(asked.all, /你想要開發些什麼？/);
+  assert.match(asked.all, /guardian\.js playbook align/);
   assert.match(asked.all, /guardian\.js start "first" --align=skip/);
   assert.equal(git(dir, 'branch', '--show-current').out, 'main', '擋下時不可建立任務分支');
   const skipped = guardian(dir, 'start', 'first', '--align=skip');
   assert.equal(skipped.code, 0, skipped.all);
-  assert.match(skipped.out, /使用者決定先不對齊/);
+  assert.match(skipped.out, /使用者表示不需要對齊/);
+  assert.match(skipped.out, /還沒有設定 smoke test/);
+  assert.match(skipped.out, /還沒有架構圖/);
   assert.ok(exists(dir, '.git/guardian/align.json'), '回答要記下來，同一份工作目錄只問一次');
 
   const filled = installedRepo({ 'src/a.c': 'int a(void) { return 1; }\n', 'PROJECT.md': '# 我的專案\n', 'docs/architecture.html': '<html></html>\n' });
