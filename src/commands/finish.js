@@ -72,9 +72,10 @@ function readSummary(repo, config) {
 /**
  * 隔離審查的收據：結果檔要存在、對得上現在的內容、六項都有結論與證據。
  * guardian 不判斷審查內容的對錯；有「有問題」或「無法判斷」時交給使用者決定。
+ * 「有問題」的項目要不要放行由呼叫端處理（需要使用者同意）。
  * @returns {ReturnType<typeof review.readResult> | null} 這個任務不需要審查時回傳 null
  */
-function assertAudited(repo, config, approved) {
+function assertAudited(repo, config) {
   if (config.mode !== MODE_DEV || !config.audit.enabled) return null;
   const result = review.readResult(repo);
   const tree = git.treeOf(repo, 'HEAD');
@@ -85,9 +86,6 @@ function assertAudited(repo, config, approved) {
   }
   if (result.incomplete.length) {
     throw new Blocked('finish-audit-incomplete', { detail: review.describeItems(result.incomplete) });
-  }
-  if (result.flagged.length && !approved) {
-    throw new Blocked('finish-audit-findings', { detail: review.describeItems(result.flagged) });
   }
   return result;
 }
@@ -372,7 +370,23 @@ function runFinish(cwd, { flags }) {
     return EXIT_NEEDS_RECHECK;
   }
 
-  const audited = assertAudited(repo, config, Boolean(flags.approved));
+  // --approved 只有在 guardian 已經就「這一版內容」請 AI 向使用者展示過之後才算數：
+  // 第一次就直接帶 --approved，代表使用者根本還沒看過
+  const headTree = git.treeOf(repo, 'HEAD');
+  const approved = Boolean(flags.approved) && task.approvalAskedTree === headTree;
+  const premature = flags.approved && !approved
+    ? '你帶了 --approved，但 guardian 還沒有請你向使用者展示過這一版的結果，所以這次不算數。\n'
+    : '';
+  const askUser = (messageId, vars) => {
+    task.approvalAskedTree = headTree;
+    writeTask(repo, task);
+    throw new Blocked(messageId, { ...vars, premature });
+  };
+
+  const audited = assertAudited(repo, config);
+  if (audited && audited.flagged.length && !approved) {
+    askUser('finish-audit-findings', { detail: review.describeItems(audited.flagged) });
+  }
   if (audited && audited.flagged.length && !task.decisions.some(d => d.topic === 'audit-findings')) {
     task.decisions.push({
       at: nowIso(), topic: 'audit-findings',
@@ -383,8 +397,8 @@ function runFinish(cwd, { flags }) {
 
   // 展示關卡：併回主線前，使用者要先看過結果。只有「會合併」的收尾方式需要，保留分支的本來就是交給人看
   if (task.returnTo && config.finish.mode === FINISH_MERGE && config.finish.requireApproval) {
-    if (!flags.approved) {
-      throw new Blocked('finish-approval', {
+    if (!approved) {
+      askUser('finish-approval', {
         target: task.returnTo,
         audit: audited ? review.describeItems(audited.items) : '（這個任務沒有做隔離審查）',
       });

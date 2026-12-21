@@ -694,10 +694,16 @@ test('展示關卡：併回主線前需要使用者同意（--approved），決�
   commitAll(dir);
   fillSummary(dir);
 
+  // 第一次就直接帶 --approved：使用者還沒看過，不算數
+  const premature = guardian(dir, 'finish', '--approved');
+  assert.equal(premature.code, 1);
+  assert.match(premature.all, /還沒有請你向使用者展示過這一版的結果/);
+  assert.match(git(dir, 'symbolic-ref', '--short', 'HEAD').out, /^guardian\//, '還沒同意前不可合併');
+
   const blocked = guardian(dir, 'finish');
   assert.equal(blocked.code, 1);
   assert.match(blocked.all, /要先讓使用者看過結果/);
-  assert.match(git(dir, 'symbolic-ref', '--short', 'HEAD').out, /^guardian\//, '還沒同意前不可合併');
+  assert.doesNotMatch(blocked.all, /這次不算數/);
 
   const done = guardian(dir, 'finish', '--approved');
   assert.equal(done.code, 0, done.all);

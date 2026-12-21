@@ -16,7 +16,7 @@
 5. `git add -A` 後 `git commit`。check 之後只要再動過檔案，就要重跑 check。
 6. 在 `.guardian/current-task.md` 填「完成摘要」（這個檔案不進版控，填它不用重跑 check）。
 7. `guardian audit`：照它印出的步驟，開一個隔離的審查者（subagent；工具不支援就請使用者開新 session）。不要自己填審查結果。
-8. `guardian finish`。它會要求你先向使用者展示結果並取得同意，再帶 `--approved` 重跑。
+8. `guardian finish`（第一次不要帶 `--approved`）。它會要求你先向使用者展示結果並取得同意；使用者同意後才帶 `--approved` 重跑。
 
 ### 實驗任務
 
