@@ -1,6 +1,6 @@
 ---
 name: ai-guardian
-description: 讓 AI 在專案裡照固定流程改程式（先宣告範圍、本機檢查通過才能 commit、隔離審查、使用者同意才併回主線、改壞可從快照復原）。使用者要替專案安裝或升級 guardian 時使用；專案根目錄已有 .guardian/ 資料夾、而你準備修改檔案時也要先使用。
+description: 讓 AI 在專案裡照固定流程改程式（先宣告範圍、本機檢查通過才能 commit、隔離審查、使用者同意才併回主線、改壞可從快照復原）。使用者要替專案安裝或升級 guardian 時使用。重要：專案根目錄有 .guardian/ 資料夾時，修改任何檔案之前，先在專案根目錄執行 node .guardian/tool/bin/guardian.js start "<任務描述>" 並照它的輸出做。
 version: 0.1.0
 ---
 
@@ -26,10 +26,11 @@ AI 改程式常見的問題：改到沒被要求的檔案、沒驗證就回報�
 
 ## 專案已經安裝
 
-1. 修改任何檔案之前，先讀專案根目錄的 `AGENTS.md` 裡「guardian 工作流程」那一段，照它做。
-2. 所有指令都在專案根目錄，用專案內的那一份執行：`node .guardian/tool/bin/guardian.js <指令>`
-3. 每個指令的輸出都會告訴你下一步；被擋下時照訊息的「下一步」做。不確定現在在哪一步：`node .guardian/tool/bin/guardian.js status`
-4. 使用者要求升級 guardian 時，才照下面「安裝指令」再執行一次（可省略 `--ides`）。
+1. 修改任何檔案之前，先執行 `node .guardian/tool/bin/guardian.js start "<任務描述>"`。和使用者討論完做法、準備動工的那一刻也一樣：先 start，再改檔。
+2. 這個 session 還沒讀過專案根目錄的 `AGENTS.md` 時，先讀裡面「guardian 工作流程」那一段，照它做。不要假設 IDE 已經替你載入。
+3. 所有指令都在專案根目錄，用專案內的那一份執行：`node .guardian/tool/bin/guardian.js <指令>`
+4. 每個指令的輸出都會告訴你下一步；被擋下時照訊息的「下一步」做。不確定現在在哪一步：`node .guardian/tool/bin/guardian.js status`
+5. 使用者要求升級 guardian 時，才照下面「安裝指令」再執行一次（可省略 `--ides`）。
 
 ## 專案還沒安裝
 
@@ -43,7 +44,8 @@ AI 改程式常見的問題：改到沒被要求的檔案、沒驗證就回報�
    node "<這個 SKILL.md 所在的資料夾>/scripts/bin/guardian.js" install --ides=<逗號分隔的 IDE 名稱>
    ```
 
-4. 把輸出轉述給使用者，提醒使用者把安裝產生的 commit 送出（push），同仁拉下來才會有。之後照「專案已經安裝」做。
+4. 把輸出轉述給使用者，提醒使用者把安裝產生的 commit 送出（push），同仁拉下來才會有。
+5. 安裝完成後立刻讀專案根目錄的 `AGENTS.md`（所選 IDE 另有指向檔，例如 `CLAUDE.md`）裡「guardian 工作流程」那一段。從這一刻起，包含目前這個 session，都照「專案已經安裝」做：之後不論討論了多久，動手改檔之前先 start。
 
 ## 安裝會對專案做什麼
 

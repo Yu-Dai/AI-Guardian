@@ -340,6 +340,12 @@ async function runInstall(cwd, { flags }) {
   }
   console.log('  背景快照：guardian daemon start（每台電腦各自執行，重開機後要再執行一次）');
   console.log('  下一步：把這次的 commit 送出。之後任何人拉下專案、用上面選的 IDE 開啟，直接告訴 AI 要做什麼即可，不必再安裝。');
+  // 安裝常常是 AI 代為執行的，而 IDE 多半在 session 開始時才載入 AGENTS.md：規則直接印在這裡，它才看得到
+  console.log('');
+  console.log('  給 AI（這次安裝如果是你執行的）：這個專案從現在起由 guardian 管理，包含目前這個 session。');
+  console.log('    1. 現在就讀 AGENTS.md 裡「guardian 工作流程」那一段。');
+  console.log('    2. 之後修改任何檔案之前，先執行 guardian start "<任務描述>"，再小的修改、和使用者討論完才動工也一樣。');
+  console.log('    3. guardian finish 成功之前，任務不算完成，不要向使用者回報完成。');
   return 0;
 }
 

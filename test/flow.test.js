@@ -981,6 +981,8 @@ test('引導：install、start、status 依專案起步的進度指出下一步'
   const install = guardian(dir, 'install', '--ides=kilo');
   assert.match(install.out, /第一次開任務時會先問你/);
   assert.match(install.out, /不必再安裝/);
+  assert.match(install.out, /給 AI（這次安裝如果是你執行的）/);
+  assert.match(install.out, /修改任何檔案之前，先執行 node \.guardian\/tool\/bin\/guardian\.js start/);
 
   const status = guardian(dir, 'status').out;
   assert.match(status, /guardian\.js playbook align/);

@@ -208,6 +208,7 @@
 | D39 | **skill 的兩條路**：專案沒有 `.guardian/config.json` 且使用者要求安裝時，AI 先檢查 Node.js 與 git、說明安裝會做的事並取得同意、問清楚 IDE，再代為執行 install；專案已安裝時，AI 先讀 `AGENTS.md` 照流程做，改用專案內的複本。使用者沒要求安裝時 AI 不主動安裝。取代先前「安裝只由人執行」的做法 | 公司的 AI 比賽只收 skill 形式；同仁也比較習慣請 AI 代辦。install 只動專案資料夾內的東西，且仍然先經使用者同意 |
 | D40 | **工具複本與 skill 的 `scripts/` 各帶一個宣告 CommonJS 的 `package.json`** | 專案自己的 `package.json` 宣告 `"type": "module"` 時，沒有它 Node 會把工具當成 ESM 而無法執行 |
 | D41 | **`--approved` 要先被要求過才算數**：`finish` 因為展示關卡或審查發現而擋下時，記下當時 HEAD 的 tree；之後帶 `--approved` 且 tree 相同才生效。第一次就帶，或擋下之後內容又改過，都當成沒帶並說明原因 | 實測弱模型會跳過「先 finish 看要求」直接帶 `--approved`。這擋不住同一輪裡連續下兩次指令（待決事項 17），但至少保證 AI 看過「現在停下來問使用者」的訊息 |
+| D42 | **不假設 IDE 會替 AI 載入 AGENTS.md**。入口規則放在三個 AI 一定會經過的地方：skill 的 `description`（IDE 每個 session 都會放進上下文）直接寫出「有 `.guardian/` 就先執行 start」與完整指令；install 的輸出結尾有一段「給 AI」的規則；`SKILL.md` 的安裝步驟最後要求立刻讀 AGENTS.md，並明講目前這個 session 也適用 | 實機測試：AI 用 skill 安裝後，在同一個 session 討論完做法就直接改檔，沒有進流程。安裝當下 AGENTS.md 才產生，IDE 沒有載入；Kilo Code 似乎要到第一次讀檔才載入。這仍是約定不是強制（待決事項 18） |
 
 ---
 
