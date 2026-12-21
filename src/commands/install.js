@@ -136,6 +136,8 @@ function listFiles(dir, base = dir) {
 }
 
 function sameTool(sourceRoot, targetRoot) {
+  const packageFile = path.join(targetRoot, invoke.TOOL_PACKAGE_FILE);
+  if (!fs.existsSync(packageFile) || fs.readFileSync(packageFile, 'utf8') !== invoke.TOOL_PACKAGE_TEXT) return false;
   for (const part of invoke.TOOL_PARTS) {
     const source = listFiles(path.join(sourceRoot, part));
     const target = listFiles(path.join(targetRoot, part));
@@ -161,6 +163,7 @@ function ensureTool(repo, report, toCommit) {
     fs.rmSync(path.join(target, part), { recursive: true, force: true });
     fs.cpSync(path.join(invoke.SOURCE_ROOT, part), path.join(target, part), { recursive: true });
   }
+  writeText(path.join(target, invoke.TOOL_PACKAGE_FILE), invoke.TOOL_PACKAGE_TEXT);
   if (committable) toCommit.push(invoke.TOOL_DIR);
   const label = existed ? `更新專案內的工具複本 ${invoke.TOOL_DIR}/` : `把工具本體複製到 ${invoke.TOOL_DIR}/（進版控，拉下專案的人不必另外安裝）`;
   report.push(committable ? label : `${label}。這個目錄有你尚未提交的修改，請自行提交`);

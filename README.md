@@ -21,7 +21,7 @@ SVN 專案例外：本機 git 不進 SVN，所以每位同仁 checkout 之後要
 
 本文件以下把指令簡寫成 `guardian <指令>`；沒有 `npm link` 的人在專案根目錄用 `node .guardian/tool/bin/guardian.js <指令>`，兩者執行的都是專案內的那一份。
 
-也可以當成 skill 使用：把整個資料夾複製到你 IDE 的 skill 目錄，資料夾裡的 `SKILL.md` 會告訴 AI 怎麼替專案安裝。
+也可以當成 skill 使用：`npm run pack` 會在 `dist/` 產生 skill 資料夾 `ai-guardian/`（`SKILL.md`、`scripts/`、`references/`）與同內容的 `ai-guardian.zip`。把資料夾放進你 IDE 的 skill 目錄後，請 AI「替這個專案安裝 guardian」，它會先檢查 Node.js 與 git、向你確認要支援的 IDE，再執行安裝。
 
 在要管理的專案資料夾執行（任何子目錄皆可）：
 

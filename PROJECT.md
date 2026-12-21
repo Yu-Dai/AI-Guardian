@@ -84,7 +84,7 @@
 | `templates/messages.md` | 所有失敗訊息（四段：哪裡沒過／為什麼／下一步／禁止的捷徑），調整引導不用改程式 |
 | `templates/agents-block.md` | 寫進 AGENTS.md 的流程說明 |
 | `templates/` 其餘 | 任務宣告範本、專案脈絡文件範本、driver 用 .gitignore、AI review prompt |
-| `SKILL.md` | 讓整個資料夾可以直接當成一個 skill 放進各 IDE 的 skill 目錄 |
+| `SKILL.md`、`tools/pack-skill.js` | skill 的說明檔與打包指令（`npm run pack`）：產出 `dist/ai-guardian/`（`SKILL.md`、`scripts/` = bin + src + templates、`references/`）與 ZIP。ZIP 寫入是自帶的最小實作，不加相依 |
 | `test/` | 以暫存 git repo 跑完整流程的整合測試 |
 | `docs/lifecycle.html` | 給人看的流程說明頁 |
 
@@ -179,12 +179,14 @@
 | D30 | **審查收據**：結果檔第一行綁定被審查內容的 tree hash；finish 驗「tree 對得上 HEAD、六項都有結論與證據」。有「有問題」或「無法判斷」時一律要使用者同意（`--approved`）才能繼續，並記入任務日誌。guardian 不判斷審查內容的對錯 | 和戳記同一個機制：審查後再改一行就失效。內容的對錯工具判定不了，交給展示關卡的人 |
 | D31 | **Fallback 開關規則**：設定檔 `fallback.switches` 登記全域開關（檔案 + 表示「開啟」的正規表示式）；`fallback.allowed` 為 false（非正式階段，預設）時，靜態檢查看到開關開著就擋。看的是檔案現況，不只這次新增的行。沒被開關包住的 fallback 由隔離審查的 fallback 項目檢查 | 使用者的規則：非正式階段所有 fallback 用全域開關包住且絕不打開，否則 fallback 會吞掉錯誤讓 smoke test 假性通過。放行權在受保護的設定檔 |
 | D32 | **專案起步的產出物只提醒不擋**（脈絡文件空白的部分已由 D38 取代）：脈絡文件空白、沒有架構圖（`archMap`，預設 `docs/architecture.html`）、沒設定 smoke 時，`status`、`install`、`start` 會提醒並指向對應的 playbook | 對談與設計的品質工具驗不了，硬擋只會讓 AI 填表交差 |
-| D33 | **以 skill 形式發佈**：repo 根目錄的 `SKILL.md` 讓整個資料夾可以直接複製到各 IDE 的 skill 目錄使用，不必 `git clone` 加 `npm link` | 公司內網沒有 git server；同仁比較熟悉 skill 的用法。D37 之後這個 skill 只負責「替專案安裝或升級」，裝好的專案不需要它 |
+| D33 | **以 skill 形式發佈**：`npm run pack` 把 repo 打包成符合公司 Skillhub 規範的 skill（一個 ZIP、一層 `ai-guardian/`、`SKILL.md` 加 `scripts/` 與 `references/`，frontmatter 有 name、description、version）| 公司內網沒有 git server；同仁比較熟悉 skill 的用法。D37 之後這個 skill 只負責「替專案安裝或升級」，裝好的專案不需要它 |
 | D35 | **AGENTS.md 區塊以兩句粗體開頭**：改任何檔案前先 `guardian start`；`guardian finish` 成功前任務不算完成。其餘流程細節排在後面 | 實測：沒有這兩句時弱模型 3/3 完全不進流程；加上後 3/3 走完。對強模型沒有額外限制 |
 | D34 | **不分強弱模型模式**：不偵測模型、不提供「弱模型模式」。適應放在工具的回傳（一次只給一個下一步、可照抄的指令、解析結果檔時容許不工整的格式），要調整時依 AI 的行為（例如同一條連續失敗）而不是依模型 | 延續 2026-11-24 的轉向。為弱模型加的硬性儀式會拖累強模型；為弱模型做的每個調整都要確認強模型沒有變差 |
 | D36 | **比對基準是任務開始時的 commit**，不是開始當下的工作區。開始前還沒提交的變更一律算進任務：`start` 列出它們、預填到宣告的範圍、記進任務日誌，並要 AI 在「不是自己剛改的」時先問使用者。動到保護路徑的先擋下請人 `trust`；SVN 專案先擋下請人 `sync`。baseline 快照保留，只供復原。實驗任務不變 | 原本這些變更被凍進 baseline，範圍比對、靜態檢查與 AI review 都看不到，但 `git add -A` 仍會把它們提交進任務。AI 先改檔才 `start` 時等於整段繞過關卡 |
 | D37 | **工具本體放進專案版控**（`.guardian/tool/`，保護路徑）。AGENTS.md 與所有輸出的指令用相對路徑 `node .guardian/tool/bin/guardian.js`；pre-commit hook 也用相對路徑。每個指令開頭檢查本機設定（hook、exclude、保護紀錄），缺了就補。全域的 `guardian` 在有複本的專案裡會轉交給複本。升級 = 拿新版重跑 install。SVN 專案例外：本機 git 不進 SVN，每位同仁 checkout 後要用專案內的複本各自 install 一次；install 會列出要 `svn add` 的檔案 | 使用者的要求：專案安裝一次，之後任何人拉下來、用選定的 IDE 開啟，AI 就知道怎麼做，不必每個人安裝，也不必貼提示給 AI。相對路徑讓專案搬位置、換電腦、開 worktree 都不用重裝；同一個專案所有人用同一版 |
 | D38 | **脈絡文件還是空白模板時，第一次開一般任務擋下來問一次**：AI 必須問使用者「先對齊大方向，還是直接開工」。直接開工就帶 `--align=skip` 重跑，紀錄存在 `.git/guardian/`，這份工作目錄之後不再問。實驗任務不問 | install 由人執行，它的輸出 AI 看不到，原本的提醒到不了 AI。對齊只有專案一開始需要，既有專案加功能不必每次做，所以只問一次、由使用者決定 |
+| D39 | **skill 的兩條路**：專案沒有 `.guardian/config.json` 且使用者要求安裝時，AI 先檢查 Node.js 與 git、說明安裝會做的事並取得同意、問清楚 IDE，再代為執行 install；專案已安裝時，AI 先讀 `AGENTS.md` 照流程做，改用專案內的複本。使用者沒要求安裝時 AI 不主動安裝。取代先前「安裝只由人執行」的做法 | 公司的 AI 比賽只收 skill 形式；同仁也比較習慣請 AI 代辦。install 只動專案資料夾內的東西，且仍然先經使用者同意 |
+| D40 | **工具複本與 skill 的 `scripts/` 各帶一個宣告 CommonJS 的 `package.json`** | 專案自己的 `package.json` 宣告 `"type": "module"` 時，沒有它 Node 會把工具當成 ESM 而無法執行 |
 
 ---
 
@@ -202,6 +204,8 @@
 - [x] 不要求每位同仁各自安裝工具，也不靠「請使用者貼一段話給 AI」來引導（D37、D38）
 - [x] 不備份到專案外
 - [x] 不規定專案的目錄結構（沒有 `src/production`、`lab`、`archive`）
+- [x] 不隨 skill 附帶 Node.js 或 git 的執行檔（體積、平台、授權，而且每位拉專案的同仁本來就都需要 Node.js）
+- [x] 不做版本檢查與更新通知（2026-12-21 討論後暫緩；要做時分成 Skillhub → skill、skill → 專案兩段）
 - [x] 不向下相容舊版 `ai-guardian` 的狀態檔與設定檔
 
 ---

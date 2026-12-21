@@ -11,6 +11,9 @@ const path = require('path');
 
 const TOOL_DIR = '.guardian/tool';
 const TOOL_PARTS = ['bin', 'src', 'templates'];
+// 工具是 CommonJS。專案自己的 package.json 若宣告 "type": "module"，沒有這個檔 Node 會把複本當成 ESM 而無法執行
+const TOOL_PACKAGE_FILE = 'package.json';
+const TOOL_PACKAGE_TEXT = `${JSON.stringify({ private: true, type: 'commonjs' }, null, 2)}\n`;
 const PROJECT_BIN = `${TOOL_DIR}/bin/guardian.js`;
 const PROJECT_INVOKE = `node ${PROJECT_BIN}`;
 const SOURCE_ROOT = path.join(__dirname, '..', '..');
@@ -56,6 +59,6 @@ function enableProjectForm() {
 }
 
 module.exports = {
-  TOOL_DIR, TOOL_PARTS, PROJECT_BIN, PROJECT_INVOKE, SOURCE_ROOT, COMMANDS,
+  TOOL_DIR, TOOL_PARTS, TOOL_PACKAGE_FILE, TOOL_PACKAGE_TEXT, PROJECT_BIN, PROJECT_INVOKE, SOURCE_ROOT, COMMANDS,
   toProjectForm, display, runningFromProject, runningAsProjectCopy, enableProjectForm, realpath,
 };

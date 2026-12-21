@@ -17,6 +17,7 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "node --test test/flow.test.js"
+    "test": "node --test test/flow.test.js",
+    "pack": "node tools/pack-skill.js"
   }
 }

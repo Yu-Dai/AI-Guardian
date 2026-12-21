@@ -1174,3 +1174,35 @@ test('使用者自己 git merge 解衝突後的 commit：擋下並指出要先 b
   assert.match(blocked.err, /合併的 commit/);
   assert.match(blocked.err, /guardian\.js bypass --reason/);
 });
+
+test('打包成 skill：結構符合規範，從 skill 資料夾安裝後專案可用（含宣告 ESM 的專案）', () => {
+  const { pack, SKILL_NAME } = require('../tools/pack-skill');
+  const out = tempDir('skill');
+  const packed = pack(out);
+  assert.equal(SKILL_NAME, 'ai-guardian');
+  assert.ok(packed.files.includes('SKILL.md'));
+  assert.ok(packed.files.includes('scripts/bin/guardian.js'));
+  assert.ok(packed.files.includes('references/lifecycle.html'));
+  assert.ok(packed.files.every(f => /^(SKILL\.md$|scripts\/|references\/)/.test(f)), '只有規範列出的三樣');
+  assert.ok(!packed.files.some(f => /\.(exe|bat|ps1|sh|dll|so|jar)$/.test(f)), '沒有會被標記的副檔名');
+  assert.ok(fs.statSync(packed.zipFile).size < 100 * 1024 * 1024);
+
+  const skill = fs.readFileSync(path.join(packed.dir, 'SKILL.md'), 'utf8');
+  const version = require('../package.json').version;
+  assert.match(skill, new RegExp(`^---\\nname: ai-guardian\\ndescription: .+\\nversion: ${version.replace(/\./g, '\\.')}\\n---\\n`));
+  assert.ok(skill.length <= 4000, `SKILL.md 要在審查會讀的 4000 字以內（目前 ${skill.length}）`);
+
+  // 專案的 package.json 宣告 ESM 時，工具複本仍要能執行
+  const dir = tempDir('esm');
+  write(dir, 'package.json', '{ "type": "module" }\n');
+  write(dir, 'index.js', 'export const a = 1;\n');
+  const skillBin = path.join(packed.dir, 'scripts', 'bin', 'guardian.js');
+  const install = spawnSync(process.execPath, [skillBin, 'install', '--ides=kilo'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(install.status, 0, install.stdout + install.stderr);
+  git(dir, 'config', 'user.name', 'tester');
+  git(dir, 'config', 'user.email', 'tester@example.com');
+  const projectBin = path.join(dir, '.guardian', 'tool', 'bin', 'guardian.js');
+  const start = spawnSync(process.execPath, [projectBin, 'start', 'x', '--align=skip'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(start.status, 0, start.stdout + start.stderr);
+  assert.equal(git(dir, 'status', '--porcelain').out, '', '安裝寫入的檔案都已提交');
+});
