@@ -277,7 +277,7 @@
         <li>自動判斷環境：已是 git 就直接用；是 SVN 工作目錄就在最上層疊一層本機 git 並產生 <code>.gitignore</code>；都不是就建新的。</li>
         <li>詢問要支援哪些 IDE（可複選），或用 <code>--ides=kilo,claude</code> 直接指定。</li>
         <li>在 <code>AGENTS.md</code> 寫入 guardian 的流程區塊；為不會原生讀取它的 IDE 寫一個指向檔（例如 Claude Code 是在 <code>CLAUDE.md</code> 加一行 <code>@AGENTS.md</code>）。</li>
-        <li>專案沒有 <code>PROJECT.md</code> 時建立一份空白模板。之後 AI 會主動找你對齊專案大方向（想開發什麼、使用者旅程、環境）。</li>
+        <li>專案沒有 <code>PROJECT.md</code> 時建立一份空白模板。之後 AI 會主動找你把它填起來：新專案問你想開發什麼（<code>playbook align</code>）；已經有程式的專案先讀程式、向你報告，再請你糾正與補充（<code>playbook onboard</code>）。</li>
         <li>寫入設定檔與 pre-commit hook，記下保護內容的 hash，留第一份快照。</li>
       </ul></div>
       <div class="col-block"><div class="col-title">不會做的事</div><ul>
@@ -315,7 +315,7 @@
         <li><b>這個目錄已有任務</b> <span class="then">→ 先做完；要平行就由你開 worktree。</span></li>
         <li><b>選了最新版但本機與上游分歧</b> <span class="then">→ 停手交給你。</span></li>
         <li><b>還沒安裝</b> <span class="then">→ 請你執行 install。</span></li>
-        <li><b>PROJECT.md 還是空白模板</b> <span class="then">→ AI 必須先照 <code>playbook align</code> 找你對齊大方向。你明確表示不需要時，才帶 <code>--align=skip</code> 重跑，之後這份工作目錄不再擋。實驗任務不擋。</span></li>
+        <li><b>PROJECT.md 還是空白模板</b> <span class="then">→ AI 必須先照 <code>playbook align</code>（新專案）或 <code>playbook onboard</code>（既有專案）找你對齊大方向。你明確表示不需要時，才帶 <code>--align=skip</code> 重跑，之後這份工作目錄不再擋。實驗任務不擋。</span></li>
         <li><b>還沒提交的變更動到保護檔案</b> <span class="then">→ 請你用 <code>guardian trust</code> 確認或自行還原。</span></li>
         <li><b>SVN 專案有還沒同步的變更</b> <span class="then">→ 請你先執行 <code>guardian sync</code>。</span></li>
       </ul></div>

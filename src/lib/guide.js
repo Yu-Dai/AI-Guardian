@@ -47,12 +47,38 @@ function setupTips(repo, config) {
  * 專案長大之後，探索程式碼會吃掉主對話大量的 context。達到門檻時建議交給 subagent，只把結論帶回來。
  * @returns {string[]} 不需要時回傳空陣列
  */
+/** 專案自己的檔案：不算工具複本、設定、IDE 的 skill 目錄，也不算 guardian 建立的文件。 */
+function ownFiles(repo, config) {
+  const skip = ['.guardian/', ...config.protectedPaths, 'AGENTS.md', 'CLAUDE.md', '.gitignore', config.projectDoc, config.archMap].filter(Boolean);
+  return git.git(['ls-files', '-z'], { cwd: repo.root }).split('\0').filter(f => f && !matchesAny(f, skip));
+}
+
+/**
+ * 專案脈絡文件還是空白時該怎麼起步。install、第一次 start 的擋下訊息與 status 共用。
+ * @returns {{playbook: string, lead: string, opening: string[]}}
+ */
+function alignIntro(repo, config) {
+  const count = ownFiles(repo, config).length;
+  const min = config.onboard ? config.onboard.minFiles : 0;
+  if (min && count >= min) {
+    return {
+      playbook: 'onboard',
+      lead: `這個專案已經有 ${count} 個檔案，是既有專案：不要先請使用者描述想開發什麼，先自己弄清楚現況。開頭這樣做：`,
+      opening: [
+        '只看頂層目錄與說明文件，分清楚哪些是專案本體、哪些是參考資料（別人的專案、規格文件、範例）。分不出來就問使用者一句。',
+        '調查專案本體（檔案多就交給 subagent），再向使用者報告你的理解，請他糾正。',
+        '之後才問程式碼看不出來的事：目標、專案階段、環境、不能動的地方。',
+      ],
+    };
+  }
+  return { playbook: 'align', lead: '第一步是向使用者提問：', opening: alignOpening(repo.root) };
+}
+
 function exploreSteps(repo, config) {
   const min = config.explore ? config.explore.minFiles : 0;
   if (!min) return [];
   // 只算專案自己的檔案：工具複本、設定與 IDE 的 skill 目錄不算
-  const own = f => f && !matchesAny(f, ['.guardian/', ...config.protectedPaths]);
-  const count = git.git(['ls-files', '-z'], { cwd: repo.root }).split('\0').filter(own).length;
+  const count = ownFiles(repo, config).length;
   if (count < min) return [];
   const hasMap = config.archMap && fs.existsSync(path.join(repo.root, config.archMap));
   const tools = (config.ides || []).filter(k => IDES[k] && IDES[k].explore).map(k => `${IDES[k].label}：${IDES[k].explore}`);
@@ -103,12 +129,13 @@ function noTask(repo, config) {
     };
   }
   if (config.projectDoc && projectDocState(repo.root, config.projectDoc) === STATE_UNFILLED && !alignSkipped(repo)) {
+    const intro = alignIntro(repo, config);
     return {
-      stage: 'align',
+      stage: intro.playbook,
       now: `${config.projectDoc} 還是空白模板：專案的大方向還沒有和使用者對齊。`,
       next: [
-        '執行 guardian playbook align，照內容和使用者對談。第一步是向使用者提問：',
-        ...alignOpening(repo.root).map(l => `     ${l}`),
+        `執行 guardian playbook ${intro.playbook}，照內容做。${intro.lead}`,
+        ...intro.opening.map(l => `     ${l}`),
         `對談完、填好 ${config.projectDoc} 之後，再用 guardian start "<任務描述>" 開始動工。`,
       ],
       notes: ['使用者自己明確表示不需要對齊時（例如這是既有專案，只是要加功能），才用 guardian start "<任務描述>" --align=skip。'],
@@ -297,4 +324,4 @@ function print(guide, { showNow = true } = {}) {
   for (const note of guide.notes) console.log(`  [提醒] ${note}`);
 }
 
-module.exports = { locate, print, auditHandoff, setupTips };
+module.exports = { locate, print, auditHandoff, setupTips, alignIntro };

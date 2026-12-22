@@ -64,6 +64,9 @@ const DEFAULTS = {
   editLock: { enabled: false },
   // 進版控的檔案達到 minFiles 個時，start 會建議 AI 把程式碼探索交給 subagent，省下主對話的 context。設成 0 停用
   explore: { minFiles: 30 },
+  // 專案脈絡文件空白時怎麼起步：專案自己的檔案達到 minFiles 個就當成既有專案（playbook onboard：先調查再提問），
+  // 否則當成新專案（playbook align：先問使用者想做什麼）
+  onboard: { minFiles: 5 },
   maxConsecutiveFailures: 3,
 };
 

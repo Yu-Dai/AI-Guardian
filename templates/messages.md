@@ -35,7 +35,7 @@ forbidden: 不要刪除 .git 內的任務狀態，不要自己建立 worktree �
 title: 專案脈絡文件還是空白的，先和使用者對齊大方向
 what: {{doc}} 還是空白模板：這個專案還沒有記下目標、非目標、環境與階段。
 why: 專案剛開始時先把大方向對齊，之後每個任務、每個新 session 才有共同的依據。只有專案一開始需要做這一次。
-next: 先不要動工。執行 guardian playbook align，照內容和使用者對談。第一步是向使用者提問：
+next: 先不要動工。執行 guardian playbook {{playbook}}，照內容做。{{lead}}
 {{opening}}
 對談完、填好 {{doc}} 之後，再重新執行 guardian start。
 使用者自己明確表示不需要對齊時（例如這是既有專案，只是要加功能），才改用：guardian start "{{description}}" --align=skip

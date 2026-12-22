@@ -23,7 +23,6 @@ const { IDES, IDE_KEYS, parseSelection, ensurePointer } = require('../lib/ide');
 const { readJson, writeJson, writeText, toPosix } = require('../lib/util');
 const invoke = require('../lib/invoke');
 const { ensureExcludes, ensureHook } = require('../lib/localsetup');
-const { alignOpening } = require('../lib/playbook');
 const { ensureProjectDoc, projectDocState, STATE_UNFILLED } = require('../lib/projectdoc');
 
 const TEMPLATES_DIR = path.join(__dirname, '..', '..', 'templates');
@@ -202,6 +201,41 @@ function commitFiles(repo, files, report) {
   report.push(`把 guardian 寫入的檔案提交成一筆 commit（${staged.join('、')}）`);
 }
 
+const NESTED_SCAN_DEPTH = 4;
+const NESTED_SKIP = new Set(['.git', 'node_modules', '.guardian']);
+
+/** 找出專案裡另外帶著 .git 的資料夾（多半是 clone 進來的參考專案）。 */
+function findNestedRepos(root, dir = '', depth = 0) {
+  if (depth >= NESTED_SCAN_DEPTH) return [];
+  const found = [];
+  for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+    if (!entry.isDirectory() || NESTED_SKIP.has(entry.name)) continue;
+    const rel = dir ? `${dir}/${entry.name}` : entry.name;
+    if (fs.existsSync(path.join(root, rel, '.git'))) found.push(rel);
+    else found.push(...findNestedRepos(root, rel, depth + 1));
+  }
+  return found;
+}
+
+/**
+ * git 會把「帶著 .git 的子資料夾」記成一個連結而不是內容：內容沒進版控、快照不涵蓋、別人拉下來是空資料夾，而且沒有任何提示。
+ * 先把它們排除在這份工作目錄之外並告訴使用者，要不要納入由使用者決定。
+ */
+function excludeNestedRepos(repo, report) {
+  const tracked = new Set(git.git(['ls-files', '-z', '--stage'], { cwd: repo.root }).split('\0').filter(l => l.startsWith('160000')).map(l => l.split('\t')[1]));
+  const all = findNestedRepos(repo.root);
+  const linked = all.filter(dir => tracked.has(dir));
+  if (linked.length) report.push(`[注意] 這些資料夾自己是另一個 git repo，而且已經被這個專案記成「連結」而不是內容：${linked.join('、')}。它們的內容沒有進版控，快照不涵蓋，別人拉下專案會得到空資料夾。要改成納入內容或排除，請自行處理（git rm --cached <資料夾> 之後再決定）`);
+  const nested = all.filter(dir => !tracked.has(dir));
+  if (!nested.length) return;
+  const file = path.join(repo.commonDir, 'info', 'exclude');
+  const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const lines = existing.split(/\r?\n/);
+  const missing = nested.map(d => `/${d}/`).filter(l => !lines.includes(l));
+  if (missing.length) writeText(file, `${existing}${existing && !existing.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
+  report.push(`[注意] 這些資料夾自己是另一個 git repo（多半是 clone 進來的參考專案）：${nested.join('、')}。它們的內容不會進這個專案的版控，快照也不涵蓋，已先在這份工作目錄排除。要把內容納入：刪掉裡面的 .git，再從 .git/info/exclude 拿掉對應那一行`);
+}
+
 function initialCommit(repo, env, report) {
   git.git(['add', '-A'], { cwd: repo.root });
   const message = env.kind === ENV_SVN ? 'guardian: 匯入 SVN 工作目錄現有內容' : 'guardian: 初始內容';
@@ -308,6 +342,7 @@ async function runInstall(cwd, { flags }) {
   if (configChanged && configCommittable) toCommit.push(CONFIG_FILE);
 
   ensureExcludes(repo, report);
+  excludeNestedRepos(repo, report);
   const toolChanged = ensureTool(repo, report, toCommit);
   const blockChanged = ensureAgentsBlock(repo, report, toCommit);
   ensurePointers(repo, ides, (previousConfig && previousConfig.ides) || [], report, toCommit);
@@ -338,7 +373,7 @@ async function runInstall(cwd, { flags }) {
   if (!config.ides.length) console.log(`  要加選 IDE：guardian install --ides=<${IDE_KEYS.join('|')}>（可用逗號複選）`);
   const docUnfilled = projectDoc && projectDocState(repo.root, projectDoc) === STATE_UNFILLED;
   if (docUnfilled) {
-    console.log(`  ${projectDoc} 還是空白模板：動工前 AI 會先找你對齊專案大方向（想開發什麼、使用者旅程、環境）。`);
+    console.log(`  ${projectDoc} 還是空白模板：動工前 AI 會先找你把它填起來（新專案問你想開發什麼；既有專案先讀程式，再請你糾正與補充）。`);
   }
   console.log('  背景快照：guardian daemon start（每台電腦各自執行，重開機後要再執行一次）');
   // 不催促送出：專案可能只在本機，要不要送、什麼時候送由使用者決定
@@ -350,8 +385,9 @@ async function runInstall(cwd, { flags }) {
   console.log('    2. 之後修改任何檔案之前，先執行 guardian start "<任務描述>"，再小的修改、和使用者討論完才動工也一樣。');
   console.log('    3. guardian finish 成功之前，任務不算完成，不要向使用者回報完成。');
   if (docUnfilled) {
-    console.log(`    4. ${projectDoc} 還是空白模板：現在就找使用者對齊專案大方向。執行 guardian playbook align 照步驟做，第一步是向使用者提問：`);
-    for (const line of alignOpening(repo.root)) console.log(`         ${line}`);
+    const intro = require('../lib/guide').alignIntro(repo, config);
+    console.log(`    4. ${projectDoc} 還是空白模板：由你現在就處理，不要把指令交給使用者去執行。執行 guardian playbook ${intro.playbook} 照步驟做。${intro.lead}`);
+    for (const line of intro.opening) console.log(`         ${line}`);
     console.log('       使用者自己明確表示不需要對齊時（例如這是既有專案，只是要加功能）才跳過。');
   }
   return 0;

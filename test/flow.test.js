@@ -979,7 +979,7 @@ test('Fallback 開關：正式階段（allowed）不檢查；登記的開關檔�
 test('引導：install、start、status 依專案起步的進度指出下一步', () => {
   const dir = tempDir('fresh');
   const install = guardian(dir, 'install', '--ides=kilo');
-  assert.match(install.out, /動工前 AI 會先找你對齊專案大方向/);
+  assert.match(install.out, /動工前 AI 會先找你把它填起來/);
   assert.match(install.out, /你想要開發些什麼？請描述一下你心中的使用者旅程/);
   assert.doesNotMatch(install.out, /還是直接開工/, '不問「要不要對齊」，直接引導對齊');
   assert.match(install.out, /不必再安裝/);
@@ -1384,4 +1384,85 @@ test('探索引導：專案檔案數達到門檻時，start 建議把探索交�
   assert.doesNotMatch(generic, /agent_manager/);
   setConfig(dir, c => { c.explore = { minFiles: 0 }; });
   assert.doesNotMatch(guardian(dir, 'status').out, /subagent/);
+});
+
+test('起步引導：既有專案走 onboard（先調查再提問），新專案走 align；拿錯 playbook 會被指出', () => {
+  // 預設的測試專案只有 2 個檔案：新專案
+  const fresh = installedRepo(undefined, { align: true });
+  const freshStatus = guardian(fresh, 'status');
+  assert.equal(JSON.parse(guardian(fresh, 'status', '--json').out).guide.stage, 'align');
+  assert.match(freshStatus.out, /playbook align[\s\S]*你想要開發些什麼？/);
+  assert.match(guardian(fresh, 'playbook', 'onboard').out, /^\[注意\] 這個專案還沒有多少自己的程式，適用的是 .*playbook align/);
+  assert.doesNotMatch(guardian(fresh, 'playbook', 'align').out, /^\[注意\]/);
+
+  // 5 個以上自己的檔案：既有專案
+  const files = {};
+  for (let i = 0; i < 6; i += 1) files[`src/m${i}.c`] = `int m${i};\n`;
+  const dir = tempDir('existing');
+  git(dir, 'init', '--quiet');
+  git(dir, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+  git(dir, 'config', 'user.name', 'tester');
+  git(dir, 'config', 'user.email', 'tester@example.com');
+  for (const [file, content] of Object.entries(files)) write(dir, file, content);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '--quiet', '-m', 'init');
+  const install = guardian(dir, 'install', '--ides=kilo');
+  assert.equal(install.code, 0, install.all);
+  assert.match(install.out, /playbook onboard 照步驟做。這個專案已經有 6 個檔案，是既有專案/);
+  assert.match(install.out, /由你現在就處理，不要把指令交給使用者去執行/);
+  assert.doesNotMatch(install.out, /你想要開發些什麼？/);
+
+  assert.equal(JSON.parse(guardian(dir, 'status', '--json').out).guide.stage, 'onboard');
+  const blocked = guardian(dir, 'start', '加功能');
+  assert.notEqual(blocked.code, 0);
+  assert.match(blocked.all, /playbook onboard，照內容做。[\s\S]*分清楚哪些是專案本體、哪些是參考資料/);
+  assert.doesNotMatch(blocked.all, /你想要開發些什麼？/);
+
+  const onboard = guardian(dir, 'playbook', 'onboard').out;
+  assert.doesNotMatch(onboard, /^\[注意\]/);
+  assert.match(onboard, /分清楚本體與參考資料[\s\S]*向使用者報告你的理解[\s\S]*不要自己挑一個功能開始做/);
+  assert.match(guardian(dir, 'playbook', 'align').out, /^\[注意\] 這個專案已經有自己的程式，適用的是 .*playbook onboard/);
+
+  // 使用者表示不需要：一樣可以跳過；脈絡文件範本有「參考資料」一節
+  assert.equal(guardian(dir, 'start', '加功能', '--align=skip').code, 0);
+  assert.match(read(dir, 'PROJECT.md'), /## 參考資料[\s\S]*\| 位置 \| 是什麼 \| 怎麼用 \| 可以修改嗎 \|/);
+});
+
+test('安裝：專案裡帶著 .git 的資料夾（clone 進來的參考專案）會被排除並提醒，不會被記成連結', () => {
+  const makeNested = (dir) => {
+    const ref = `${dir}/docs/ref-proj`;
+    write(dir, 'docs/ref-proj/lib/a.js', 'module.exports = 1;\n');
+    git(ref, 'init', '--quiet');
+    git(ref, 'config', 'user.name', 'x');
+    git(ref, 'config', 'user.email', 'x@example.com');
+    git(ref, 'add', '-A');
+    git(ref, 'commit', '--quiet', '-m', 'ref');
+  };
+
+  // 全新資料夾：安裝時才建立 git
+  const fresh = tempDir('nested');
+  write(fresh, 'docs/spec.md', '# spec\n');
+  makeNested(fresh);
+  const install = guardian(fresh, 'install', '--ides=kilo');
+  assert.equal(install.code, 0, install.all);
+  assert.match(install.out, /\[注意\] 這些資料夾自己是另一個 git repo（多半是 clone 進來的參考專案）：docs\/ref-proj/);
+  assert.match(read(fresh, '.git/info/exclude'), /^\/docs\/ref-proj\/$/m);
+  const tracked = git(fresh, 'ls-files', '--stage').out;
+  assert.doesNotMatch(tracked, /^160000/m, '不應該被記成連結');
+  assert.match(tracked, /docs\/spec\.md/);
+  assert.equal(git(fresh, 'status', '--porcelain').out, '');
+
+  // 既有專案早就把它 git add 成連結：只提醒，不擅自處理
+  const dir = tempDir('linked');
+  git(dir, 'init', '--quiet');
+  git(dir, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+  git(dir, 'config', 'user.name', 'tester');
+  git(dir, 'config', 'user.email', 'tester@example.com');
+  write(dir, 'src/a.c', 'int a;\n');
+  makeNested(dir);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '--quiet', '-m', 'init');
+  const linked = guardian(dir, 'install', '--ides=kilo');
+  assert.match(linked.out, /已經被這個專案記成「連結」而不是內容：docs\/ref-proj/);
+  assert.match(git(dir, 'ls-files', '--stage').out, /^160000/m);
 });

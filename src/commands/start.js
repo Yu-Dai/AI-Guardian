@@ -24,7 +24,6 @@ const { writeText, writeJson, readJson, nowIso } = require('../lib/util');
 const { matchesAny } = require('../lib/match');
 const { display } = require('../lib/invoke');
 const { projectDocState, alignSkipped, recordAlignSkipped, STATE_UNFILLED } = require('../lib/projectdoc');
-const { alignOpening } = require('../lib/playbook');
 const guide = require('../lib/guide');
 
 const BASE_LATEST = 'latest';
@@ -129,8 +128,11 @@ function resolveAlign(repo, config, request) {
   if (projectDocState(repo.root, config.projectDoc) !== STATE_UNFILLED) return null;
   if (alignSkipped(repo)) return null;
   if (request.align !== ALIGN_SKIP) {
-    const opening = alignOpening(repo.root).map(l => `  ${l}`).join('\n');
-    throw new Blocked('start-doc-unfilled', { doc: config.projectDoc, description: request.description, opening });
+    const intro = guide.alignIntro(repo, config);
+    throw new Blocked('start-doc-unfilled', {
+      doc: config.projectDoc, description: request.description,
+      playbook: intro.playbook, lead: intro.lead, opening: intro.opening.map(l => `  ${l}`).join('\n'),
+    });
   }
   recordAlignSkipped(repo);
   return { at: nowIso(), topic: 'align', note: `${config.projectDoc} 還是空白模板，使用者表示不需要對齊、直接開工` };
