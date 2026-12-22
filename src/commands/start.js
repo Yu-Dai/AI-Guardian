@@ -23,9 +23,9 @@ const lab = require('../lib/lab');
 const { writeText, writeJson, readJson, nowIso } = require('../lib/util');
 const { matchesAny } = require('../lib/match');
 const { display } = require('../lib/invoke');
-const { projectDocState, STATE_UNFILLED } = require('../lib/projectdoc');
+const { projectDocState, alignSkipped, recordAlignSkipped, STATE_UNFILLED } = require('../lib/projectdoc');
 const { alignOpening } = require('../lib/playbook');
-const { MODE_DEV } = require('../lib/config');
+const guide = require('../lib/guide');
 
 const BASE_LATEST = 'latest';
 const BASE_CURRENT = 'current';
@@ -119,8 +119,6 @@ function createBranch(repo, prefix, slug, stamp) {
   return branch;
 }
 
-const alignPath = repo => path.join(repo.sharedDir, 'align.json');
-
 /**
  * 專案脈絡文件還是空白模板時，第一次開一般任務先擋下來，引導 AI 找使用者對齊大方向。
  * 使用者明確表示不需要（--align=skip）就記下來，這份工作目錄之後不再擋。
@@ -129,12 +127,12 @@ const alignPath = repo => path.join(repo.sharedDir, 'align.json');
 function resolveAlign(repo, config, request) {
   if (request.isLab || !config.projectDoc) return null;
   if (projectDocState(repo.root, config.projectDoc) !== STATE_UNFILLED) return null;
-  if (readJson(alignPath(repo))) return null;
+  if (alignSkipped(repo)) return null;
   if (request.align !== ALIGN_SKIP) {
     const opening = alignOpening(repo.root).map(l => `  ${l}`).join('\n');
     throw new Blocked('start-doc-unfilled', { doc: config.projectDoc, description: request.description, opening });
   }
-  writeJson(alignPath(repo), { skipped: true, at: nowIso() });
+  recordAlignSkipped(repo);
   return { at: nowIso(), topic: 'align', note: `${config.projectDoc} 還是空白模板，使用者表示不需要對齊、直接開工` };
 }
 
@@ -215,7 +213,9 @@ function runStart(cwd, { flags, positional }) {
     if (!files.take.length && !files.remove.length) {
       throw new Error(request.paths.length ? '指定的路徑在這個實驗裡沒有任何變更。' : '這個實驗沒有任何變更可以帶過來。');
     }
-    seed = { source, files };
+    const all = lab.selectFiles(repo, source, []);
+    const taken = new Set([...files.take, ...files.remove]);
+    seed = { source, files, left: [...all.take, ...all.remove].filter(f => !taken.has(f)) };
     // 實驗就在這個目錄：先把它收掉，工作區回到實驗開始時的狀態，再開正式任務
     if (source.here) lab.leaveLab(repo, source.task, 'promoted');
   }
@@ -290,11 +290,7 @@ function runStart(cwd, { flags, positional }) {
     console.log(`[guardian] 實驗開始：${request.description}`);
     console.log(`  分支：${branch}（不會被合併）　基於：${baseLabel}`);
     if (!daemon.running(repo)) console.log('  [提醒] 背景快照沒有在執行（不影響你繼續）。完成後請轉告使用者：可執行 guardian daemon start。');
-    printNext([
-      '執行 guardian playbook lab，照裡面的步驟做（不用宣告、不用 check，可以隨時 commit）',
-      '把結果展示給使用者看',
-      '由使用者決定：丟掉（guardian finish --discard）、整個轉正（guardian start "<任務描述>" --from-lab）、或只留幾個檔案（加上路徑）',
-    ]);
+    guide.print(guide.locate(repo, config), { showNow: false });
     return 0;
   }
 
@@ -310,6 +306,7 @@ function runStart(cwd, { flags, positional }) {
     seeded = lab.applyFiles(repo, seed.source, seed.files, task.compareTree);
     declaration = rewriteScope(declaration, pending ? mergeScopes(pending.scope, seeded) : seeded, null);
     task.seededFrom = seed.source.task.id;
+    task.seed = { commit: seed.source.commit, taken: [...seed.files.take, ...seed.files.remove], left: seed.left };
     task.decisions.push({
       at: nowIso(), topic: 'from-lab',
       note: `從實驗「${seed.source.task.description}」帶入 ${seed.files.take.length + seed.files.remove.length} 個檔案的變更`,
@@ -339,7 +336,14 @@ function runStart(cwd, { flags, positional }) {
   }
   if (seeded) {
     const count = seeded.modify.length + seeded.add.length + seeded.delete.length;
-    console.log(`  已從實驗帶入 ${count} 個檔案的變更，宣告的範圍已先填好。`);
+    console.log(`  已從實驗帶入 ${count} 個檔案的變更，宣告的範圍已先填好：`);
+    for (const file of task.seed.taken) console.log(`    - ${file}`);
+    if (seed.left.length) {
+      console.log(`  [注意] 實驗裡還有 ${seed.left.length} 個檔案的變更「沒有」帶過來：`);
+      for (const file of seed.left) console.log(`    - ${file}`);
+      console.log('  現在就對照使用者要留下的東西確認一次。少帶了不要憑記憶重寫，從實驗取回：');
+      console.log(`    git restore --source=${seed.source.commit.slice(0, 12)} --worktree -- <路徑>，再把路徑補進 .guardian/current-task.md 的範圍`);
+    }
     if (seed.source.task.baseCommit !== baseCommit) {
       console.log('  [注意] 實驗基於不同的版本；帶過來的檔案是整檔取用，請檢查有沒有蓋掉較新的修改。');
     }
@@ -350,23 +354,8 @@ function runStart(cwd, { flags, positional }) {
     ]);
     return 0;
   }
-  const docUnfilled = config.projectDoc && projectDocState(repo.root, config.projectDoc) === STATE_UNFILLED;
-  if (docUnfilled) {
-    console.log(`  [提醒] ${config.projectDoc} 還是空白模板（使用者表示先不填）。之後要補：guardian playbook align`);
-  }
-  // 專案起步時該有、但工具無法強制的東西：缺了只提醒，不擋這個任務
-  if (config.mode === MODE_DEV && !(config.smoke || []).length) {
-    console.log('  [提醒] 還沒有設定 smoke test（check 的第 5 關會略過）。這個任務做完後向使用者提議補上：guardian playbook debug-system');
-  }
-  if (config.archMap && !fs.existsSync(path.join(repo.root, config.archMap))) {
-    console.log(`  [提醒] 還沒有架構圖（${config.archMap}）。這個任務做完後向使用者提議補上：guardian playbook arch-map`);
-  }
-  printNext([
-    ...(config.projectDoc && !docUnfilled ? [`讀 ${config.projectDoc}${config.archMap && fs.existsSync(path.join(repo.root, config.archMap)) ? ` 與 ${config.archMap}` : ''}`] : []),
-    '打開 .guardian/current-task.md，填完「範圍、入口、驗證方式、不做什麼」',
-    '只改宣告範圍內的檔案',
-    '改完執行 guardian check',
-  ]);
+  for (const tip of guide.setupTips(repo, config)) console.log(`  [提醒] ${tip}`);
+  guide.print(guide.locate(repo, config), { showNow: false });
   return 0;
 }
 

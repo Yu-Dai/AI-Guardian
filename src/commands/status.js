@@ -2,6 +2,7 @@
 
 /** status：專案現況；sync：SVN 專案把使用者 svn update 後的變更記成一筆同步 commit。 */
 
+const guide = require('../lib/guide');
 const path = require('path');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
@@ -44,6 +45,8 @@ function collectStatus(repo, config) {
     // 專案起步時該有、但工具無法強制的東西；缺了只提醒
     smokeMissing: config.mode === MODE_DEV && !(config.smoke || []).length,
     archMapMissing: config.archMap && !fs.existsSync(path.join(repo.root, config.archMap)) ? config.archMap : null,
+    setupTips: guide.setupTips(repo, config),
+    guide: guide.locate(repo, config),
     projectDoc: config.projectDoc ? { file: config.projectDoc, state: projectDocState(repo.root, config.projectDoc) } : null,
   };
 }
@@ -71,21 +74,15 @@ function runStatus(cwd, { flags }) {
   }
   console.log(`  最近快照：${status.lastSnapshot ? `${status.lastSnapshot.at}（${status.lastSnapshot.label}）` : '（無）'}`);
   console.log(`  背景快照：${status.daemon ? `執行中（pid ${status.daemon.pid}）` : '沒有在執行（guardian daemon start）'}`);
-  if (status.projectDoc && status.projectDoc.state === STATE_UNFILLED) {
-    console.log(`  [提醒] ${status.projectDoc.file} 還是空白模板：請 AI 執行 guardian playbook align，找你對齊專案大方向後填寫。`);
-  }
   if (status.projectDoc && status.projectDoc.state === STATE_MISSING) {
     console.log(`  [提醒] 找不到 ${status.projectDoc.file}：執行 guardian install 可重新建立模板。`);
   }
-  if (status.archMapMissing) {
-    console.log(`  [提醒] 還沒有架構圖（${status.archMapMissing}）：請 AI 執行 guardian playbook arch-map。`);
-  }
-  if (status.smokeMissing) {
-    console.log('  [提醒] 沒有設定 smoke test，check 的第 5 關會略過：請 AI 執行 guardian playbook debug-system 後，由你填進設定檔。');
-  }
+  for (const tip of status.setupTips) console.log(`  [提醒] ${tip}`);
   for (const w of status.idleWorktrees) {
     console.log(`  [提醒] worktree「${w.name}」已閒置 ${w.idleDays} 天，還有工作內容（${w.task ? `任務：${w.task}` : `${w.dirty} 個未 commit 的檔案`}），請決定去留。`);
   }
+  // 放在最後：AI 讀完事實，最後看到的是「現在在哪、下一步做什麼」
+  guide.print(status.guide);
   return 0;
 }
 

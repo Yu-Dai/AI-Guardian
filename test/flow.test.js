@@ -1220,3 +1220,84 @@ test('打包成 skill：結構符合規範，從 skill 資料夾安裝後專案�
   assert.equal(start.status, 0, start.stdout + start.stderr);
   assert.equal(git(dir, 'status', '--porcelain').out, '', '安裝寫入的檔案都已提交');
 });
+
+test('現況引導：status 依專案實際狀態指出現在在哪一步、下一步做什麼', () => {
+  const dir = installedRepo(undefined, { approval: true, audit: true });
+  const stage = () => JSON.parse(guardian(dir, 'status', '--json').out).guide.stage;
+  const text = () => guardian(dir, 'status').out;
+
+  assert.equal(stage(), 'idle');
+  assert.match(text(), /現在：沒有進行中的任務，工作區是乾淨的/);
+
+  // 討論完直接改檔：沒有任務卻有變更，要它立刻補 start
+  write(dir, 'src/a.c', 'int a(void) { return 10; }\n');
+  assert.equal(stage(), 'pending-no-task');
+  assert.match(text(), /卻有 1 項還沒提交的變更[\s\S]*修改 src\/a\.c[\s\S]*現在就執行 .*start/);
+
+  guardian(dir, 'start', '改 a');
+  assert.equal(stage(), 'declare');
+  assert.match(text(), /任務宣告還沒填完[\s\S]*入口/);
+
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  assert.equal(stage(), 'check');
+  const checked = guardian(dir, 'check');
+  assert.equal(checked.code, 0, checked.all);
+  assert.match(checked.out, /現在：目前的內容已通過 check，還沒有提交/);
+  assert.equal(stage(), 'commit');
+
+  // check 之後又改：回到 check，並說明原因
+  write(dir, 'src/a.c', 'int a(void) { return 11; }\n');
+  assert.equal(stage(), 'check');
+  assert.match(text(), /上次 check 之後又改過/);
+  guardian(dir, 'check');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'a');
+  assert.equal(stage(), 'summary');
+
+  fillSummary(dir);
+  assert.equal(stage(), 'audit');
+  guardian(dir, 'audit');
+  assert.equal(stage(), 'audit-waiting');
+  assert.match(text(), /審查結果還沒填完[\s\S]*不要自己填/);
+
+  fillAudit(dir);
+  assert.equal(stage(), 'finish');
+  assert.match(text(), /第一次不要帶 --approved/);
+  assert.notEqual(guardian(dir, 'finish').code, 0);
+  assert.equal(stage(), 'await-approval');
+  assert.match(text(), /在使用者回答之前不要執行/);
+
+  assert.equal(guardian(dir, 'finish', '--approved').code, 0);
+  assert.equal(stage(), 'idle');
+});
+
+test('現況引導：實驗中列出變更並要求交給使用者決定；轉正時列出沒帶過來的檔案', () => {
+  const dir = installedRepo();
+  guardian(dir, 'start', '--lab', '試做');
+  write(dir, 'src/keep.c', 'int k;\n');
+  write(dir, 'src/other.c', 'int o;\n');
+  const inLab = guardian(dir, 'status').out;
+  assert.match(inLab, /實驗中：試做[\s\S]*新增 src\/keep\.c[\s\S]*新增 src\/other\.c/);
+  assert.match(inLab, /不要在實驗分支上繼續把正式功能做完/);
+  assert.match(inLab, /由使用者決定，不要自己選/);
+
+  const promoted = guardian(dir, 'start', '正式做', '--from-lab', 'src/keep.c');
+  assert.equal(promoted.code, 0, promoted.all);
+  assert.match(promoted.out, /已從實驗帶入 1 個檔案[\s\S]*- src\/keep\.c/);
+  assert.match(promoted.out, /還有 1 個檔案的變更「沒有」帶過來[\s\S]*- src\/other\.c/);
+  assert.equal(exists(dir, 'src/other.c'), false);
+
+  // 之後任何時候問 status，都還看得到沒帶過來的檔案與取回的方法
+  const later = guardian(dir, 'status').out;
+  assert.match(later, /還有 1 個檔案的變更沒有帶過來（src\/other\.c）[\s\S]*git restore --source=/);
+  const source = later.match(/git restore --source=(\w+)/)[1];
+  git(dir, 'restore', `--source=${source}`, '--worktree', '--', 'src/other.c');
+  assert.equal(read(dir, 'src/other.c'), 'int o;\n');
+
+  // 整個轉正時沒有漏帶，不出現這段提醒
+  const dir2 = installedRepo();
+  guardian(dir2, 'start', '--lab', '試做');
+  write(dir2, 'src/keep.c', 'int k;\n');
+  const all = guardian(dir2, 'start', '正式做', '--from-lab');
+  assert.doesNotMatch(all.out, /沒有」帶過來/);
+});

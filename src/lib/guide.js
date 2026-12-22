@@ -1,0 +1,275 @@
+'use strict';
+
+/**
+ * 依專案「現在的實際狀態」算出：現在在哪一步、下一步做什麼。
+ * status 與各指令的結尾共用這一份判斷，AI 不論從哪裡回來、中間有沒有照順序，看到的下一步都對得上現況。
+ * 這裡只讀取狀態，不改任何東西。
+ */
+
+const fs = require('fs');
+const path = require('path');
+const git = require('./git');
+const lab = require('./lab');
+const review = require('./audit');
+const { MODE_DEV } = require('./config');
+const { readTask, findStamp } = require('./state');
+const { parseDeclaration } = require('./declaration');
+const { changeLines } = require('./report');
+const { projectDocState, alignSkipped, STATE_UNFILLED } = require('./projectdoc');
+const { alignOpening } = require('./playbook');
+const { toPosix } = require('./util');
+
+const MAX_LISTED = 12;
+
+function listed(lines) {
+  if (lines.length <= MAX_LISTED) return lines;
+  return [...lines.slice(0, MAX_LISTED), `…另外還有 ${lines.length - MAX_LISTED} 項`];
+}
+
+/** 專案起步時該有、但工具無法強制的東西：缺了只提醒。 */
+function setupTips(repo, config) {
+  const tips = [];
+  if (config.projectDoc && projectDocState(repo.root, config.projectDoc) === STATE_UNFILLED && alignSkipped(repo)) {
+    tips.push(`${config.projectDoc} 還是空白模板（使用者表示先不填）。之後要補：guardian playbook align`);
+  }
+  if (config.mode === MODE_DEV && !(config.smoke || []).length) {
+    tips.push('還沒有設定 smoke test（check 的第 5 關會略過）。手上的任務做完後向使用者提議補上：guardian playbook debug-system');
+  }
+  if (config.archMap && !fs.existsSync(path.join(repo.root, config.archMap))) {
+    tips.push(`還沒有架構圖（${config.archMap}）。手上的任務做完後向使用者提議補上：guardian playbook arch-map`);
+  }
+  return tips;
+}
+
+function docsToRead(repo, config) {
+  if (!config.projectDoc || projectDocState(repo.root, config.projectDoc) === STATE_UNFILLED) return null;
+  const hasMap = config.archMap && fs.existsSync(path.join(repo.root, config.archMap));
+  return `讀 ${config.projectDoc}${hasMap ? ` 與 ${config.archMap}` : ''}`;
+}
+
+/** 交給隔離審查者的做法；audit 指令與 status 都用這一段。 */
+function auditHandoff(repo) {
+  const briefFile = toPosix(path.relative(repo.root, repo.auditBriefPath));
+  const resultFile = toPosix(path.relative(repo.root, repo.auditResultPath));
+  return {
+    next: [
+      '開一個隔離的審查者（subagent、子任務；它必須能讀寫這個專案目錄）。交給它的指示只有下面這一句，不要加任何說明或你的看法：',
+      `     讀 ${briefFile}，照裡面的指示完成審查。`,
+      '你的工具沒有 subagent 時：請使用者開一個新的 session，貼上同一句話。',
+      '審查者回報完成後，執行 guardian finish。',
+    ],
+    notes: [
+      `不要自己填 ${resultFile}：審查的價值在於審查者沒看過你的推理過程。`,
+      '審查之後只要再改任何進版控的檔案，這份結果就失效，要重跑 guardian audit。',
+    ],
+  };
+}
+
+function noTask(repo, config) {
+  // 沒有任務卻已經改了檔案，比什麼都急：先講這件事。接著的 start 仍會引導去對齊
+  const pending = git.hasHead(repo) ? changeLines(git.diffTrees(repo, git.treeOf(repo, 'HEAD'), git.worktreeTree(repo))) : [];
+  if (pending.length) {
+    return {
+      stage: 'pending-no-task',
+      now: `沒有進行中的任務，卻有 ${pending.length} 項還沒提交的變更：`,
+      details: listed(pending),
+      next: [
+        '現在就執行 guardian start "<用一句話描述這些變更要完成的事>"。這些變更會算進任務、預填到宣告的範圍，不會遺失。',
+        '這些如果不是你改的：先停下來問使用者要怎麼處理。',
+      ],
+      notes: ['沒有任務的內容無法 commit，也沒有經過任何檢查。'],
+    };
+  }
+  if (config.projectDoc && projectDocState(repo.root, config.projectDoc) === STATE_UNFILLED && !alignSkipped(repo)) {
+    return {
+      stage: 'align',
+      now: `${config.projectDoc} 還是空白模板：專案的大方向還沒有和使用者對齊。`,
+      next: [
+        '執行 guardian playbook align，照內容和使用者對談。第一步是向使用者提問：',
+        ...alignOpening(repo.root).map(l => `     ${l}`),
+        `對談完、填好 ${config.projectDoc} 之後，再用 guardian start "<任務描述>" 開始動工。`,
+      ],
+      notes: ['使用者自己明確表示不需要對齊時（例如這是既有專案，只是要加功能），才用 guardian start "<任務描述>" --align=skip。'],
+    };
+  }
+  return {
+    stage: 'idle',
+    now: '沒有進行中的任務，工作區是乾淨的。',
+    next: ['等使用者交代要做的事。修改任何檔案之前，先執行 guardian start "<任務描述>"；想先試做再決定，用 guardian start --lab "<描述>"。'],
+    notes: [],
+  };
+}
+
+function labTask(repo, task) {
+  const changes = listed(changeLines(git.diffTrees(repo, task.baselineTree, git.worktreeTree(repo))));
+  return {
+    stage: 'lab',
+    now: `實驗中：${task.description}（分支 ${task.branch}，不會被合併）。和實驗開始時相比的變更：`,
+    details: changes.length ? changes : ['（還沒有任何變更）'],
+    next: [
+      '照 guardian playbook lab 的步驟做實驗（不用宣告、不用 check，可以隨時 commit）。',
+      '做到可以展示就停下來，把結果與變更清單（guardian status 會列出）給使用者看。不要在實驗分支上繼續把正式功能做完。',
+      '由使用者決定，不要自己選：',
+      '     丟掉：guardian finish --discard',
+      '     整個轉成正式任務：guardian start "<任務描述>" --from-lab',
+      '     只留幾個檔案：guardian start "<任務描述>" --from-lab <路徑...>（沒列出的路徑不會帶過來）',
+    ],
+    notes: [],
+  };
+}
+
+function readDeclaration(repo) {
+  if (!fs.existsSync(repo.declarationPath)) return null;
+  return parseDeclaration(fs.readFileSync(repo.declarationPath, 'utf8'));
+}
+
+function afterCommit(repo, config, task, parsed, headTree) {
+  const summaryMissing = parsed.summaryMissing.filter(m => config.projectDoc || m.key !== 'projectDoc');
+  if (summaryMissing.length) {
+    return {
+      stage: 'summary',
+      now: '修改已通過 check 並提交。完成摘要還沒填：',
+      details: summaryMissing.map(m => m.label),
+      next: [
+        '在 .guardian/current-task.md 填「完成摘要」（這個檔案不進版控，填它不用重跑 check）。',
+        config.mode === MODE_DEV && config.audit.enabled ? '填完執行 guardian audit。' : '填完執行 guardian finish。',
+      ],
+      notes: [],
+    };
+  }
+  if (config.mode === MODE_DEV && config.audit.enabled) {
+    const result = review.readResult(repo);
+    if (!result || result.tree !== headTree) {
+      return {
+        stage: 'audit',
+        now: result ? '隔離審查之後內容又改過，原本的審查結果已經失效。' : '修改已提交、完成摘要已填，還沒有做隔離審查。',
+        next: ['執行 guardian audit，照它印出的步驟把審查交給隔離的審查者。'],
+        notes: [],
+      };
+    }
+    if (result.incomplete.length) {
+      const handoff = auditHandoff(repo);
+      return {
+        stage: 'audit-waiting',
+        now: '審查交接檔已經產生，審查結果還沒填完：',
+        details: result.incomplete.map(i => `${i.id}（${i.title}）`),
+        next: handoff.next,
+        notes: handoff.notes,
+      };
+    }
+  }
+  if (task.approvalAskedTree === headTree) {
+    return {
+      stage: 'await-approval',
+      now: 'guardian 已經要求你向使用者展示結果，正在等使用者回答。',
+      next: [
+        '還沒問就現在問：把改了什麼、怎麼試、審查結果給使用者看，問他是否同意。',
+        '使用者回答同意之後才執行 guardian finish --approved；要求修改就照改，重跑 check、commit、audit。',
+      ],
+      notes: ['在使用者回答之前不要執行 guardian finish --approved。'],
+    };
+  }
+  return {
+    stage: 'finish',
+    now: '修改已提交，收尾前的準備都完成了。',
+    next: [config.finish.requireApproval
+      ? '執行 guardian finish（第一次不要帶 --approved）。它會告訴你要向使用者展示什麼。'
+      : '執行 guardian finish。'],
+    notes: [],
+  };
+}
+
+/** 轉正時沒帶過來的實驗檔案：提醒一次範圍，避免漏拿之後才發現。 */
+function leftBehindNotes(task) {
+  const left = (task.seed && task.seed.left) || [];
+  if (!left.length) return [];
+  return [`實驗裡還有 ${left.length} 個檔案的變更沒有帶過來（${listed(left).join('、')}）。需要的話不要憑記憶重寫，從實驗取回：git restore --source=${task.seed.commit.slice(0, 12)} --worktree -- <路徑>，再把路徑補進宣告的範圍（範圍鎖定後用 guardian scope）。`];
+}
+
+function regularTask(repo, config, task) {
+  const parsed = readDeclaration(repo);
+  if (!parsed || parsed.missing.length) {
+    const read = docsToRead(repo, config);
+    return {
+      stage: 'declare',
+      now: `任務進行中：${task.description}。任務宣告還沒填完${parsed ? '：' : '（找不到 .guardian/current-task.md）。'}`,
+      details: parsed ? parsed.missing : [],
+      next: [
+        ...(read ? [read] : []),
+        '打開 .guardian/current-task.md，填完「範圍、入口、驗證方式、不做什麼」',
+        '只改宣告範圍內的檔案',
+        '改完執行 guardian check',
+      ],
+      notes: leftBehindNotes(task),
+    };
+  }
+
+  const tree = git.worktreeTree(repo);
+  const headTree = git.treeOf(repo, 'HEAD');
+  const dirty = git.statusLines(repo).length > 0;
+  const stamped = Boolean(findStamp(repo, tree));
+  const lastCheck = (task.checks || []).slice(-1)[0];
+
+  if (tree === task.compareTree) {
+    return {
+      stage: 'work',
+      now: `任務進行中：${task.description}。宣告已填，還沒有任何修改。`,
+      next: ['開始修改，只改宣告範圍內的檔案。範圍不夠時：guardian scope <modify|add|delete> <路徑...> --reason="<理由>"', '改完執行 guardian check'],
+      notes: [],
+    };
+  }
+  if (!stamped) {
+    const failed = lastCheck && !lastCheck.passed && lastCheck.tree === tree;
+    return {
+      stage: 'check',
+      now: failed
+        ? `任務進行中：${task.description}。目前的內容上次 check 沒過（${lastCheck.failedRule}），詳見 .guardian/report.md。`
+        : `任務進行中：${task.description}。目前的內容還沒有通過 check${lastCheck ? '（上次 check 之後又改過）' : ''}。`,
+      next: [failed ? '照 .guardian/report.md 的「下一步」修正，再執行 guardian check' : '改完就執行 guardian check'],
+      notes: [],
+    };
+  }
+  if (dirty) {
+    const audited = config.mode === MODE_DEV && config.audit.enabled;
+    return {
+      stage: 'commit',
+      now: '目前的內容已通過 check，還沒有提交。',
+      next: [
+        'git add -A && git commit -m "<訊息>"（之後再動任何檔案都要重跑 check）',
+        audited
+          ? 'commit 之後：在 .guardian/current-task.md 填「完成摘要」，再執行 guardian audit（產生交接檔，交給隔離的審查者）'
+          : 'commit 之後：填完成摘要，執行 guardian finish',
+      ],
+      notes: [],
+    };
+  }
+  return afterCommit(repo, config, task, parsed, headTree);
+}
+
+/**
+ * @returns {{stage: string, now: string, details?: string[], next: string[], notes: string[]}}
+ */
+function locate(repo, config) {
+  const task = readTask(repo);
+  if (!task) return noTask(repo, config);
+  if (lab.isLab(task)) return labTask(repo, task);
+  return regularTask(repo, config, task);
+}
+
+/** 印成各指令共用的樣子。 */
+function print(guide, { showNow = true } = {}) {
+  if (showNow) {
+    console.log(`  現在：${guide.now}`);
+    for (const line of guide.details || []) console.log(`    - ${line}`);
+  }
+  console.log('  下一步：');
+  let n = 0;
+  for (const line of guide.next) {
+    // 以空白開頭的是上一步的補充（要照抄的句子、選項），不另外編號
+    if (line.startsWith(' ')) console.log(`    ${line}`);
+    else console.log(`    ${++n}. ${line}`);
+  }
+  for (const note of guide.notes) console.log(`  [提醒] ${note}`);
+}
+
+module.exports = { locate, print, auditHandoff, setupTips };

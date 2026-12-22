@@ -4,7 +4,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { writeText } = require('./util');
+const { writeText, writeJson, readJson, nowIso } = require('./util');
 
 const TEMPLATE_PATH = path.join(__dirname, '..', '..', 'templates', 'project.md');
 // 模板裡的這個標記還在，代表還沒有人填寫
@@ -27,4 +27,15 @@ function projectDocState(root, relative) {
   return fs.readFileSync(file, 'utf8').includes(UNFILLED_MARKER) ? STATE_UNFILLED : STATE_OK;
 }
 
-module.exports = { ensureProjectDoc, projectDocState, STATE_OK, STATE_MISSING, STATE_UNFILLED };
+// 「脈絡文件空白，但使用者表示不需要對齊」的紀錄，每份工作目錄各自一份
+const alignRecordPath = repo => path.join(repo.sharedDir, 'align.json');
+
+function alignSkipped(repo) {
+  return Boolean(readJson(alignRecordPath(repo)));
+}
+
+function recordAlignSkipped(repo) {
+  writeJson(alignRecordPath(repo), { skipped: true, at: nowIso() });
+}
+
+module.exports = { alignSkipped, recordAlignSkipped, ensureProjectDoc, projectDocState, STATE_OK, STATE_MISSING, STATE_UNFILLED };

@@ -146,7 +146,7 @@ guardian restore protected  # 還原被改動的 guardian 規則區塊、設定�
 | 指令 | 用途 |
 | --- | --- |
 | `guardian scope <modify\|add\|delete> <路徑...> --reason="..."` | 範圍鎖定後擴大範圍（必須附理由） |
-| `guardian status [--json]` | 專案現況、警告、閒置提醒，以及專案起步還缺什麼 |
+| `guardian status [--json]` | 專案現況、警告、閒置提醒、專案起步還缺什麼，最後依實際狀態指出「現在在哪一步、下一步做什麼」 |
 | `guardian playbook [<名稱>]` | 列出或印出做法指引 |
 | `guardian snapshot` | 立刻建立一份快照 |
 | `guardian worktree remove <名稱> [--force]` | 補救用：手動移除 worktree |

@@ -5,7 +5,7 @@
 
 這個專案用 guardian 管理 AI 任務。它不限制你能用的指令，只檢查結果並留快照。
 工具就在專案的 `.guardian/tool/` 裡，不必安裝；所有 guardian 指令都在專案根目錄執行。
-你不必背流程：每個 guardian 指令的輸出都會告訴你下一步，照做即可。輸出提到 `guardian playbook <名稱>` 時，執行它並照內容做。不確定現在在哪一步時執行 `guardian status`。
+你不必背流程：每個 guardian 指令的輸出都會告訴你下一步，照做即可。輸出提到 `guardian playbook <名稱>` 時，執行它並照內容做。中途被打斷、換了 session 或不確定現在在哪一步時執行 `guardian status`。
 
 ### 一般任務
 
