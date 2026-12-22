@@ -62,7 +62,7 @@ function restoreProtected(repo, config) {
   takeSnapshot(repo, { label: 'before-restore-protected', force: true });
   for (const issue of issues.filter(i => i.problem !== 'untrusted')) {
     // AGENTS.md 只還原 guardian 那一段，檔案其餘部分是使用者的內容，不能整檔蓋回去
-    if (issue.file === BLOCK_KEY) agents.ensureBlock(repo.root);
+    if (issue.file === BLOCK_KEY) agents.ensureBlock(repo.root, config);
     else git.run(['checkout', 'HEAD', '--', issue.file], { cwd: repo.root });
   }
   const remaining = verifyManifest(repo, config);

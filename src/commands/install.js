@@ -103,7 +103,7 @@ function ensureGitignoreForSvn(repo, report, toCommit) {
 
 function ensureAgentsBlock(repo, report, toCommit) {
   const committable = canCommitAfterEdit(repo, agents.AGENTS_FILE);
-  const action = agents.ensureBlock(repo.root);
+  const action = agents.ensureBlock(repo.root, loadConfig(repo));
   if (action === 'unchanged') return false;
   if (committable) toCommit.push(agents.AGENTS_FILE);
   const label = { created: '建立 AGENTS.md', appended: '在既有的 AGENTS.md 末端加入 guardian 區塊（其餘內容未動）', updated: '更新 AGENTS.md 裡的 guardian 區塊' }[action];

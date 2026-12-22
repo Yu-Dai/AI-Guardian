@@ -59,6 +59,9 @@ const DEFAULTS = {
   fallback: { allowed: false, switches: [] },
   // 靜態檢查會擋下新增的 .env、金鑰、憑證檔；確定不是機密的路徑由人列在 allow（樣式同宣告的範圍）
   secretFiles: { allow: [] },
+  // 編輯鎖（選用）：沒有進行中的任務時，把進版控的檔案設成唯讀，AI 沒先 start 就改檔會寫入失敗。
+  // 由人把 enabled 改成 true 後執行 guardian trust；AGENTS.md 裡的說明只在啟用時才有
+  editLock: { enabled: false },
   maxConsecutiveFailures: 3,
 };
 

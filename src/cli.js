@@ -77,6 +77,29 @@ function prepare(cwd) {
   if (fixed.length) console.error(`[guardian] 這份工作目錄第一次使用，已補上本機設定：${fixed.join('；')}`);
 }
 
+// 會直接寫入進版控檔案的指令：執行前先解開編輯鎖
+const WRITES_TRACKED_FILES = ['install', 'restore', 'trust', 'sync'];
+
+/** 編輯鎖：指令開頭與結尾各對一次，讓檔案的唯讀狀態跟上「有沒有進行中的任務」。 */
+function syncEditLock(cwd, name, argv, phase) {
+  const { locate } = require('./lib/repo');
+  const repo = locate(cwd);
+  if (!repo) return;
+  const config = require('./lib/config').loadConfig(repo, { optional: true });
+  if (!config) return;
+  const editlock = require('./lib/editlock');
+  if (phase === 'before') {
+    if (WRITES_TRACKED_FILES.includes(name)) editlock.release(repo, config);
+    return;
+  }
+  const state = editlock.reconcile(repo, config, { force: name === 'hook' && argv[0] === 'relock' });
+  const text = {
+    locked: '編輯鎖：沒有進行中的任務，進版控的檔案已設成唯讀。修改之前先 guardian start "<任務描述>"。',
+    unlocked: editlock.enabled(config) ? '編輯鎖：任務進行中，檔案已解鎖。' : '編輯鎖已停用，檔案已解鎖。',
+  }[state];
+  if (text) console.error(`[guardian] ${invoke.display(text)}`);
+}
+
 async function main(argv) {
   const [name, ...rest] = argv;
   const command = COMMANDS[name];
@@ -88,6 +111,7 @@ async function main(argv) {
   const cwd = process.cwd();
   try {
     if (name !== 'install') prepare(cwd);
+    syncEditLock(cwd, name, rest, 'before');
     const code = await command.load()(cwd, parseArgs(rest, command.valueFlags));
     // daemon 回傳 null 表示要持續執行，不設定結束碼
     if (code !== null) process.exitCode = code || 0;
@@ -101,6 +125,8 @@ async function main(argv) {
       process.exitCode = EXIT_ERROR;
     }
   }
+  // 被擋下或出錯也要對一次：例如 finish 做到一半失敗，任務還在，檔案就該維持可寫
+  try { syncEditLock(cwd, name, rest, 'after'); } catch (e) { console.error(`[guardian] 編輯鎖沒有更新：${e.message}`); }
 }
 
 module.exports = { main, COMMAND_NAMES: Object.keys(COMMANDS) };

@@ -1301,3 +1301,63 @@ test('現況引導：實驗中列出變更並要求交給使用者決定；轉�
   const all = guardian(dir2, 'start', '正式做', '--from-lab');
   assert.doesNotMatch(all.out, /沒有」帶過來/);
 });
+
+test('編輯鎖（選用）：啟用後沒有任務時檔案唯讀，start 解鎖、finish 再鎖；AGENTS.md 的說明跟著開關進出', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const writable = (dir, file) => Boolean(fs.statSync(path.join(dir, file)).mode & 0o200);
+
+  // 預設關閉：不碰任何檔案權限，AGENTS.md 沒有這一段
+  const dir = installedRepo();
+  guardian(dir, 'status');
+  assert.equal(writable(dir, 'src/a.c'), true);
+  assert.doesNotMatch(read(dir, 'AGENTS.md'), /編輯鎖/);
+  assert.doesNotMatch(read(dir, 'AGENTS.md'), /if:editLock|endif/);
+
+  // 人改設定檔啟用；重跑 install（或 trust）後 AGENTS.md 出現說明
+  setConfig(dir, c => { c.editLock = { enabled: true }; });
+  const reinstall = guardian(dir, 'install', '--ides=kilo,claude');
+  assert.equal(reinstall.code, 0, reinstall.all);
+  assert.match(read(dir, 'AGENTS.md'), /### 編輯鎖（這個專案已啟用）[\s\S]*### 約定/);
+  assert.doesNotMatch(read(dir, 'AGENTS.md'), /if:editLock|endif/);
+
+  assert.match(reinstall.all, /進版控的檔案已設成唯讀/);
+  assert.equal(writable(dir, 'src/a.c'), false);
+  // 對齊階段沒有任務也要能寫的檔案、保護路徑與 AGENTS.md 不鎖
+  for (const file of ['PROJECT.md', 'AGENTS.md', '.guardian/config.json']) assert.equal(writable(dir, file), true, file);
+
+  // start 解鎖，照常走完；finish 之後再鎖上，包含這個任務新增的檔案
+  const started = guardian(dir, 'start', '改 a 並新增 c');
+  assert.match(started.all, /任務進行中，檔案已解鎖/);
+  assert.equal(writable(dir, 'src/a.c'), true);
+  fillDeclaration(dir, { modify: ['src/a.c'], add: ['src/c.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 5; }\n');
+  write(dir, 'src/c.c', 'int c(void) { return 3; }\n');
+  assert.equal(guardian(dir, 'check').code, 0);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'a');
+  fillSummary(dir);
+  const finished = guardian(dir, 'finish');
+  assert.equal(finished.code, 0, finished.all);
+  assert.equal(writable(dir, 'src/a.c'), false);
+  assert.equal(writable(dir, 'src/c.c'), false);
+
+  // git 換掉檔案後由 hook 補鎖
+  assert.match(read(dir, '.git/hooks/post-checkout'), /hook relock/);
+  git(dir, 'checkout', '-q', 'HEAD~1', '--', 'src/a.c');
+  guardian(dir, 'hook', 'relock');
+  assert.equal(writable(dir, 'src/a.c'), false);
+  git(dir, 'checkout', '-q', 'HEAD', '--', 'src/a.c');
+
+  // 實驗任務也會解鎖
+  guardian(dir, 'start', '--lab', '試做');
+  assert.equal(writable(dir, 'src/a.c'), true);
+  guardian(dir, 'finish', '--discard');
+  assert.equal(writable(dir, 'src/a.c'), false);
+
+  // 停用：解鎖，AGENTS.md 的說明拿掉
+  setConfig(dir, c => { c.editLock = { enabled: false }; });
+  guardian(dir, 'install', '--ides=kilo,claude');
+  assert.equal(writable(dir, 'src/a.c'), true);
+  assert.doesNotMatch(read(dir, 'AGENTS.md'), /編輯鎖/);
+});

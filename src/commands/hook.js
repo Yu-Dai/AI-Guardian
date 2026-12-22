@@ -15,8 +15,11 @@ const { readTask, readStamps } = require('../lib/state');
 
 const SHORT_SHA_LENGTH = 10;
 const HOOK_PRE_COMMIT = 'pre-commit';
+const HOOK_RELOCK = 'relock';
 
 function runHook(cwd, { positional }) {
+  // 編輯鎖的補鎖已經由 cli 在每個指令結尾做了；這裡只要讓它整個重做
+  if (positional[0] === HOOK_RELOCK) return 0;
   if (positional[0] !== HOOK_PRE_COMMIT) return 0;
   const repo = locate(cwd);
   if (!repo) return 0;

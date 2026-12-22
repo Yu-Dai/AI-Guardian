@@ -16,9 +16,19 @@ const BLOCK_END = '<!-- guardian:end -->';
 const BEGIN_RE = /<!-- guardian:begin[^>]*-->/;
 const TEMPLATE_PATH = path.join(__dirname, '..', '..', 'templates', 'agents-block.md');
 
-function renderBlock() {
+// 範本裡 <!-- if:名稱 --> … <!-- endif --> 之間的段落，只在對應的選用功能啟用時才寫進區塊
+const OPTIONAL_RE = /\n?<!-- if:(\w+) -->\n([\s\S]*?)<!-- endif -->\n?/g;
+
+function enabledFeatures(config) {
+  return { editLock: Boolean(config && config.editLock && config.editLock.enabled) };
+}
+
+function renderBlock(config) {
+  const features = enabledFeatures(config);
+  const template = fs.readFileSync(TEMPLATE_PATH, 'utf8').replace(/\r\n/g, '\n')
+    .replace(OPTIONAL_RE, (_, name, text) => (features[name] ? `\n${text}` : '\n'));
   // 區塊是寫給「把專案拉下來的人的 AI」看的：指令一律用專案內那一份工具的寫法
-  const body = toProjectForm(fs.readFileSync(TEMPLATE_PATH, 'utf8').replace(/\r\n/g, '\n').trim());
+  const body = toProjectForm(template.trim());
   return `${BLOCK_BEGIN}\n${body}\n${BLOCK_END}`;
 }
 
@@ -41,11 +51,12 @@ function readBlock(root) {
 
 /**
  * 確保 AGENTS.md 裡有最新的 guardian 區塊：沒有檔案就建立、沒有區塊就附加、區塊不同就換掉。
+ * @param {object} [config] 專案設定：決定選用功能的段落要不要寫進去
  * @returns {'created'|'appended'|'updated'|'unchanged'}
  */
-function ensureBlock(root) {
+function ensureBlock(root, config) {
   const file = path.join(root, AGENTS_FILE);
-  const block = renderBlock();
+  const block = renderBlock(config);
   if (!fs.existsSync(file)) {
     writeText(file, `# AGENTS.md\n\n${block}\n`);
     return 'created';

@@ -56,6 +56,14 @@
 - 訊息寫「停手，向使用者回報」時，停止修改並說明狀況。
 - 詳細結果在 `.guardian/report.md`，你和使用者讀的是同一份。
 
+<!-- if:editLock -->
+### 編輯鎖（這個專案已啟用）
+
+- 沒有進行中的任務時，進版控的檔案是唯讀的。寫入檔案失敗、出現「唯讀」「權限不足」（read-only、permission denied、EACCES、EPERM）時，代表還沒開任務：執行 `guardian start "<任務描述>"`，檔案就會解鎖，再重做剛才的修改。
+- 不要自己改檔案權限（chmod、attrib、icacls）或改用其他方式寫入來繞過。
+- 新增檔案不會被鎖擋下，但一樣要先 `guardian start`。
+<!-- endif -->
+
 ### 約定
 
 - 送出與更新（`git push`、`git pull`、`svn commit`、`svn update`）由使用者執行。

@@ -161,6 +161,15 @@ guardian restore protected  # 還原被改動的 guardian 規則區塊、設定�
 - 做法指引：複製 `templates/playbooks/` 裡要改的那份到專案的 `.guardian/playbooks/`。隔離審查的六個檢查項代號（`smoke`、`fallback` 等）請保留。
 - 靜態規則：在專案的 `.guardian/checks/` 放 `*.js`，介面見 `src/gates/static.js` 開頭的說明。
 
+## 編輯鎖（選用，實驗中）
+
+預設關閉。AI 常常沒有先 `guardian start` 就直接改檔時可以打開：沒有進行中的任務時，進版控的檔案會被設成唯讀，AI 的寫入會直接失敗；`guardian start` 解鎖，`guardian finish` 之後再鎖上。
+
+- 啟用：把 `.guardian/config.json` 的 `editLock.enabled` 改成 `true`，執行 `guardian trust`。`AGENTS.md` 會多一段說明，告訴 AI 寫入失敗代表還沒開任務。
+- 停用：改回 `false`，再執行 `guardian trust`。檔案解鎖，`AGENTS.md` 的那一段也會拿掉。
+- 你自己要手動改檔時，同樣要先開任務，或先停用。
+- 限制：擋不住新增檔案；會改檔案權限的人或工具繞得過；用「寫暫存檔再改名」方式存檔的工具不受唯讀屬性限制。它是提醒，不是防線。
+
 ## 測試
 
 ```

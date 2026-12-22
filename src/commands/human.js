@@ -6,6 +6,7 @@ const git = require('../lib/git');
 const { requireRepo } = require('../lib/repo');
 const { loadConfig } = require('../lib/config');
 const { requireHuman } = require('../lib/human');
+const agents = require('../lib/agents');
 const { readTask, addStamp, audit } = require('../lib/state');
 const { recordManifest, verifyManifest, fileOf } = require('../lib/protect');
 
@@ -47,8 +48,10 @@ async function runTrust(cwd) {
   if (readTask(repo)) throw new Error('這個目錄有進行中的任務，請等任務結束（guardian finish）後再執行 guardian trust。');
   const listing = issues.map(i => `  - ${i.file}（${PROBLEM_LABELS[i.problem]}）`).join('\n');
   await requireHuman('guardian trust', `以下保護檔案與紀錄不一致，確認後會以目前的內容為準：\n${listing}`);
+  // 設定檔裡選用功能的開關改了，AGENTS.md 的對應段落跟著加上或拿掉
+  const blockChanged = agents.ensureBlock(repo.root, config) !== 'unchanged';
   recordManifest(repo, config, { overwrite: true });
-  const committed = commitProtected(repo, [...new Set(issues.map(i => fileOf(i.file)))]);
+  const committed = commitProtected(repo, [...new Set([...issues.map(i => fileOf(i.file)), ...(blockChanged ? [agents.AGENTS_FILE] : [])])]);
   audit(repo, 'trust', { files: issues, committed });
   console.log('[guardian] 已更新保護檔案的 hash 紀錄。');
   if (committed.length) console.log(`  已提交：${committed.join('、')}`);
