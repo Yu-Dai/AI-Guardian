@@ -32,6 +32,22 @@ const LAUNCHER_TEXT = [
   '',
 ].join('\r\n');
 
+const SHELL_LAUNCHER_FILE = 'guardian-ui.sh';
+const SHELL_LAUNCHER_TEXT = [
+  '#!/bin/sh',
+  '# AI Guardian 控制台：顯示工作流程與目前位置，調整設定與 playbook。只在這台電腦上開啟。',
+  'cd "$(dirname "$0")" || exit 1',
+  `exec node ${invoke.TOOL_DIR}/bin/guardian.js ui "$@"`,
+  '',
+].join('\n');
+/** 根目錄的啟動檔：Windows 點兩下 .bat，macOS 與 Linux 執行 .sh。 */
+const LAUNCHERS = [
+  { file: LAUNCHER_FILE, text: LAUNCHER_TEXT, executable: false },
+  { file: SHELL_LAUNCHER_FILE, text: SHELL_LAUNCHER_TEXT, executable: true },
+];
+const LAUNCHER_FILES = LAUNCHERS.map(l => l.file);
+const EXECUTABLE_MODE = 0o755;
+
 /** 迴圈上的七個階段，與 guide.locate 回傳的 stage 對應。 */
 const LOOP_STEPS = ['brief', 'scope', 'work', 'check', 'audit', 'approve', 'finish'];
 const STEP_OF_STAGE = {
@@ -53,11 +69,15 @@ const PLAYBOOK_RE = /^[a-z][a-z0-9-]*$/;
 
 class Refused extends Error {}
 
-function ensureLauncher(root) {
-  const file = path.join(root, LAUNCHER_FILE);
-  if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === LAUNCHER_TEXT) return false;
-  writeText(file, LAUNCHER_TEXT);
-  return true;
+/** @returns {string[]} 這次有寫入的啟動檔 */
+function ensureLaunchers(root) {
+  return LAUNCHERS.filter(({ file, text, executable }) => {
+    const full = path.join(root, file);
+    if (fs.existsSync(full) && fs.readFileSync(full, 'utf8') === text) return false;
+    writeText(full, text);
+    if (executable) fs.chmodSync(full, EXECUTABLE_MODE);
+    return true;
+  }).map(l => l.file);
 }
 
 /** 使用者不能從控制台拿掉的保護路徑：預設值、工具複本、所選 IDE 的 skill 目錄、啟動檔。 */
@@ -65,7 +85,7 @@ function lockedPaths(config) {
   return [...new Set([
     ...DEFAULTS.protectedPaths,
     `${invoke.TOOL_DIR}/`,
-    LAUNCHER_FILE,
+    ...LAUNCHER_FILES,
     ...(config.ides || []).filter(k => IDES[k]).map(k => IDES[k].skillDir),
   ])];
 }
@@ -284,6 +304,6 @@ function saveSettings(repo, patch) {
 }
 
 module.exports = {
-  LAUNCHER_FILE, LOOP_STEPS, Refused,
-  ensureLauncher, lockedPaths, readState, readPrompts, savePlaybook, saveMessage, saveSettings,
+  LAUNCHER_FILES, LOOP_STEPS, Refused,
+  ensureLaunchers, lockedPaths, readState, readPrompts, savePlaybook, saveMessage, saveSettings,
 };

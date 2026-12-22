@@ -1504,7 +1504,10 @@ test('專案文件：沒有任務時，只動到脈絡文件與架構圖的 comm
 test('控制台：安裝會建立啟動檔；讀取不用確認，寫入要先解鎖，效果等同人執行 trust', async () => {
   const dir = installedRepo();
   assert.match(read(dir, 'guardian-ui.bat'), /node \.guardian\\tool\\bin\\guardian\.js ui/);
-  assert.ok(JSON.parse(read(dir, '.guardian/config.json')).protectedPaths.includes('guardian-ui.bat'));
+  assert.match(read(dir, 'guardian-ui.sh'), /^#!\/bin\/sh\n[\s\S]*exec node \.guardian\/tool\/bin\/guardian\.js ui "\$@"/);
+  assert.match(git(dir, 'ls-files', '--stage', 'guardian-ui.sh').out, /^100755 /, '.sh 以可執行的權限進版控');
+  const protectedPaths = JSON.parse(read(dir, '.guardian/config.json')).protectedPaths;
+  assert.ok(protectedPaths.includes('guardian-ui.bat') && protectedPaths.includes('guardian-ui.sh'));
   assert.equal(git(dir, 'status', '--porcelain').out, '');
 
   const { createServer } = require('../src/commands/ui');

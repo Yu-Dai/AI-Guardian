@@ -297,7 +297,7 @@ async function submitCode(code) {
 function saveBar(s, { dirtyText, cleanText, saveLabel, onSave, onDiscard, dirty }) {
   if (!s.canUnlock) {
     return h('div', { class: 'bar' }, h('div', { class: 'bar-text' }, h('strong', null, '這個控制台只能看，不能修改'),
-      h('span', null, '它不是從終端機啟動的。請你自己點兩下根目錄的 guardian-ui.bat，或在終端機執行 guardian ui。')));
+      h('span', null, '它不是從終端機啟動的。請你自己開啟：Windows 點兩下根目錄的 guardian-ui.bat，macOS 與 Linux 執行 ./guardian-ui.sh。')));
   }
   if (s.writeBlocker) return h('div', { class: 'bar' }, h('div', { class: 'bar-text' }, h('strong', null, '現在不能修改'), h('span', null, s.writeBlocker)));
   if (ui.unlocking) {
