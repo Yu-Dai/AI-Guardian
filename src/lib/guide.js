@@ -155,7 +155,7 @@ function afterCommit(repo, config, task, parsed, headTree) {
       now: '修改已通過 check 並提交。完成摘要還沒填：',
       details: summaryMissing.map(m => m.label),
       next: [
-        '在 .guardian/current-task.md 填「完成摘要」（這個檔案不進版控，填它不用重跑 check）。',
+        '在 .guardian/current-task.md 填「完成摘要」（這個檔案不進版控，填它不用重跑 check）。每個小節有一行「（待填：…）」，一次只取代那一行。',
         config.mode === MODE_DEV && config.audit.enabled ? '填完執行 guardian audit。' : '填完執行 guardian finish。',
       ],
       notes: [],
@@ -221,7 +221,7 @@ function regularTask(repo, config, task) {
       next: [
         ...(read ? [read] : []),
         ...exploreSteps(repo, config),
-        '打開 .guardian/current-task.md，填完「範圍、入口、驗證方式、不做什麼」',
+        '打開 .guardian/current-task.md，填完「範圍、入口、驗證方式、不做什麼」。每個要填的位置有一行「（待填：…）」，一次只取代那一行',
         '只改宣告範圍內的檔案',
         '改完執行 guardian check',
       ],
