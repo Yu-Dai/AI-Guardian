@@ -402,7 +402,7 @@ test('install：新資料夾與 SVN 工作目錄自動判斷；重複安裝不�
   fs.mkdirSync(path.join(svn, '.svn'));
   write(svn, '.svn/wc.db', 'x');
   write(svn, 'drv/drv.c', 'int d;\n');
-  write(svn, 'drv/drv.o', 'binary');
+  write(svn, 'drv/.DS_Store', 'binary');
   const sub = path.join(svn, 'drv');
   const res = guardian(sub, 'install');
   assert.equal(res.code, 0, res.all);
@@ -411,7 +411,9 @@ test('install：新資料夾與 SVN 工作目錄自動判斷；重複安裝不�
   assert.ok(!exists(sub, '.git'));
   const tracked = git(svn, 'ls-files').out;
   assert.match(tracked, /drv\/drv\.c/);
-  assert.doesNotMatch(tracked, /\.svn|drv\.o/);
+  assert.doesNotMatch(tracked, /\.svn|\.DS_Store/);
+  // 產生的 .gitignore 不預設專案類型：只有 .svn 與編輯器、系統雜項
+  assert.doesNotMatch(read(svn, '.gitignore'), /\*\.o|\*\.ko|\*\.cmd/);
   assert.equal(JSON.parse(read(svn, '.guardian/config.json')).vcs, 'svn');
 });
 
