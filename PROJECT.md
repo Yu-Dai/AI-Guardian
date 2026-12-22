@@ -83,7 +83,7 @@
 | `src/lib/` 其餘 | 設定、任務狀態、宣告解析、戳記、稽核、保護內容的 hash、訊息範本、報告 |
 | `templates/messages.md` | 所有失敗訊息（四段：哪裡沒過／為什麼／下一步／禁止的捷徑），調整引導不用改程式 |
 | `templates/agents-block.md` | 寫進 AGENTS.md 的流程說明 |
-| `templates/` 其餘 | 任務宣告範本、專案脈絡文件範本、driver 用 .gitignore、AI review prompt |
+| `templates/` 其餘 | 任務宣告範本、專案脈絡文件範本、SVN 專案用的 .gitignore 基本樣式、AI review prompt |
 | `SKILL.md`、`tools/pack-skill.js` | skill 的說明檔與打包指令（`npm run pack`）：產出 `dist/ai-guardian/`（`SKILL.md`、`scripts/` = bin + src + templates、`references/`）與 ZIP。ZIP 寫入是自帶的最小實作，不加相依 |
 | `test/` | 以暫存 git repo 跑完整流程的整合測試 |
 | `docs/lifecycle.html` | 給人看的流程說明頁 |
@@ -222,7 +222,7 @@
 | D53 | **控制台的視覺用 sam-brand**（色票代號、隨附的 IBM Plex、不連外、不用原生控制項），資產放在 `templates/ui/assets/`。不放 Logo 與圖示（使用者決定），所以品牌檢查要帶 `--no-logo` | 這是給公司同事用的內部工具 |
 | D54 | **smoke test 由 AI 自己維護**（`guardian smoke add/remove`，清單在 `.guardian/smoke.json`，不用宣告範圍，新增時當場執行、跑不過不收）。原因：使用者多半看不懂也不想管，原本「請使用者填設定檔再 trust」的路徑在實測中沒有人走完，清單永遠是空的。**沒有 smoke test 時只提醒、不擋**（check 通過後問 AI 這次的功能適不適合加一條）：使用者決定不擋，因為寫不出來的模型會和人一起卡住。設定檔的 `smoke` 保留給想鎖死檢查的人。已知代價：AI 可以移除沒過的檢查，目前沒有機制偵測 |
 | D55 | **編輯鎖改為預設開啟**。割草遊戲的對照實測中，編輯鎖關閉時新 session 兩個專案都略過流程直接改檔，開啟時兩個都先被擋下再回到流程。舊專案的設定檔已寫著 false，不會自動改變 |
-| D56 | **給 AI 讀的文字不預設專案類型**：範本、做法指引、訊息裡的例子不使用特定領域的用語（例如上板、燒錄、driver）。安裝時附加的 `.gitignore` 範本仍是 C／kernel 編譯產物，尚未處理 |
+| D56 | **給 AI 讀的文字不預設專案類型**：範本、做法指引、訊息裡的例子不使用特定領域的用語（例如上板、燒錄、driver）。SVN 專案產生的 `.gitignore` 也只放編輯器與系統雜項，編譯產物的樣式來自 `svn:ignore` 或由使用者補 |
 
 ---
 

@@ -1,0 +1,5 @@
+# --- guardian：編輯器與系統雜項 ---
+*.swp
+*~
+.DS_Store
+Thumbs.db

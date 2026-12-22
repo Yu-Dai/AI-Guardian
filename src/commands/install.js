@@ -54,7 +54,7 @@ function detectEnvironment(cwd) {
   return { kind: svnRoot ? ENV_SVN : ENV_NEW, root: svnRoot || path.resolve(cwd), createdGit: true };
 }
 
-/** 讀 SVN 的忽略設定轉成 .gitignore 樣式。沒有 svn 指令或失敗時回傳空陣列，由 driver 範本撐著。 */
+/** 讀 SVN 的忽略設定轉成 .gitignore 樣式。沒有 svn 指令或失敗時回傳空陣列。 */
 function readSvnIgnores(root) {
   const res = spawnSync('svn', ['propget', 'svn:ignore', '-R', '.'], {
     cwd: root, encoding: 'utf8', timeout: SVN_TIMEOUT_MS, windowsHide: true,
@@ -92,13 +92,14 @@ function ensureGitignoreForSvn(repo, report, toCommit) {
   const file = path.join(repo.root, '.gitignore');
   if (fs.existsSync(file)) return;
   const svnIgnores = readSvnIgnores(repo.root);
-  const driver = fs.readFileSync(path.join(TEMPLATES_DIR, 'gitignore-driver.txt'), 'utf8');
+  // 範本只放和專案類型無關的雜項；編譯產物這類因專案而異的樣式來自 svn:ignore，或由使用者自己補
+  const base = fs.readFileSync(path.join(TEMPLATES_DIR, 'gitignore-base.txt'), 'utf8');
   const parts = ['# 由 guardian install 產生（SVN 專案原本沒有 .gitignore）', '.svn/', ''];
   if (svnIgnores.length) parts.push('# --- 來自 SVN 的 svn:ignore ---', ...svnIgnores, '');
-  parts.push(driver);
+  parts.push(base);
   writeText(file, parts.join('\n'));
   toCommit.push('.gitignore');
-  report.push(`建立 .gitignore（svn:ignore ${svnIgnores.length} 條 + driver 範本）`);
+  report.push(`建立 .gitignore（svn:ignore ${svnIgnores.length} 條 + 編輯器與系統雜項）`);
 }
 
 function ensureAgentsBlock(repo, report, toCommit) {
