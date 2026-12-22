@@ -69,7 +69,7 @@
 
 - 送出與更新（`git push`、`git pull`、`svn commit`、`svn update`）由使用者執行。
 - 合併衝突交給使用者處理。
-- `guardian bypass`、`guardian trust`、`guardian worktree`、`guardian install` 由使用者執行。
+- `guardian bypass`、`guardian trust`、`guardian worktree`、`guardian install`、`guardian ui`（給使用者看流程、調整設定的控制台）由使用者執行。
 - `.guardian/tool/` 是工具本體，不要修改。
 - 改壞或誤刪檔案時，用 `guardian restore` 從快照取回，不要憑記憶重寫。
 - 不要用 `git commit --no-verify`：finish 會逐筆檢查，繞過只是把阻擋延後。

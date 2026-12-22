@@ -341,4 +341,9 @@ function print(guide, { showNow = true } = {}) {
   for (const note of guide.notes) console.log(`  [提醒] ${note}`);
 }
 
-module.exports = { locate, print, auditHandoff, setupTips, alignIntro };
+/** 專案自己的檔案數（控制台用來顯示離各個門檻還有多遠）。 */
+function ownFileCount(repo, config) {
+  return ownFiles(repo, config).length;
+}
+
+module.exports = { locate, print, auditHandoff, setupTips, alignIntro, ownFileCount };

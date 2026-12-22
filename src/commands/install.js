@@ -24,6 +24,7 @@ const { readJson, writeJson, writeText, toPosix } = require('../lib/util');
 const invoke = require('../lib/invoke');
 const { ensureExcludes, ensureHook } = require('../lib/localsetup');
 const { ensureProjectDoc, projectDocState, STATE_UNFILLED } = require('../lib/projectdoc');
+const { LAUNCHER_FILE, ensureLauncher } = require('../lib/console');
 
 const TEMPLATES_DIR = path.join(__dirname, '..', '..', 'templates');
 const CONFIG_FILE = '.guardian/config.json';
@@ -175,7 +176,7 @@ function ensureIdeConfig(repo, ides) {
   const config = readJson(repo.configPath);
   const nextIdes = [...new Set([...(config.ides || []), ...ides])];
   const skillDirs = nextIdes.map(k => IDES[k].skillDir);
-  const nextProtected = [...new Set([...config.protectedPaths, `${invoke.TOOL_DIR}/`, ...skillDirs])];
+  const nextProtected = [...new Set([...config.protectedPaths, `${invoke.TOOL_DIR}/`, LAUNCHER_FILE, ...skillDirs])];
   if (nextIdes.length === (config.ides || []).length && nextProtected.length === config.protectedPaths.length) return false;
   config.ides = nextIdes;
   config.protectedPaths = nextProtected;
@@ -347,6 +348,12 @@ async function runInstall(cwd, { flags }) {
   const blockChanged = ensureAgentsBlock(repo, report, toCommit);
   ensurePointers(repo, ides, (previousConfig && previousConfig.ides) || [], report, toCommit);
   ensureHook(repo, report);
+  const launcherCommittable = canCommitAfterEdit(repo, LAUNCHER_FILE);
+  const launcherChanged = ensureLauncher(repo.root);
+  if (launcherChanged) {
+    if (launcherCommittable) toCommit.push(LAUNCHER_FILE);
+    report.push(`建立控制台的啟動檔 ${LAUNCHER_FILE}（點兩下開啟：看工作流程與目前位置、調整設定與 playbook）`);
+  }
   const projectDoc = loadConfig(repo).projectDoc;
   if (projectDoc && ensureProjectDoc(repo.root, projectDoc)) {
     toCommit.push(projectDoc);
@@ -361,6 +368,7 @@ async function runInstall(cwd, { flags }) {
   if (blockChanged) refresh.push(BLOCK_KEY);
   if (configChanged) refresh.push(CONFIG_FILE);
   if (toolChanged) refresh.push(`${invoke.TOOL_DIR}/`);
+  if (launcherChanged) refresh.push(LAUNCHER_FILE);
   recordManifest(repo, config, { refresh });
   takeSnapshot(repo, { label: 'install' });
   audit(repo, 'install', { env: env.kind, mode: config.mode, ides: config.ides });
@@ -375,6 +383,7 @@ async function runInstall(cwd, { flags }) {
   if (docUnfilled) {
     console.log(`  ${projectDoc} 還是空白模板：動工前 AI 會先找你把它填起來（新專案問你想開發什麼；既有專案先讀程式，再請你糾正與補充）。`);
   }
+  console.log(`  控制台：點兩下 ${LAUNCHER_FILE}，或執行 guardian ui。顯示工作流程與目前位置，也可以調整設定與 playbook。`);
   console.log('  背景快照：guardian daemon start（每台電腦各自執行，重開機後要再執行一次）');
   // 不催促送出：專案可能只在本機，要不要送、什麼時候送由使用者決定
   console.log('  安裝已提交在本機，不必另外送出。日後這個專案送出時會一起帶出去；拉下專案的人用上面選的 IDE 開啟，直接告訴 AI 要做什麼即可，不必再安裝。');

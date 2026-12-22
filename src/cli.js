@@ -61,6 +61,7 @@ const COMMANDS = {
   sync: { load: () => require('./commands/status').runSync, valueFlags: ['message'] },
   bypass: { load: () => require('./commands/human').runBypass, valueFlags: ['reason'] },
   trust: { load: () => require('./commands/human').runTrust },
+  ui: { load: () => require('./commands/ui').runUi, valueFlags: ['port'] },
 };
 
 /** 以專案內的複本執行時，印出的指令都用專案內的寫法；本機缺的設定（剛把專案拉下來）順手補上。 */

@@ -603,6 +603,7 @@
       <thead><tr><th>指令</th><th>強度</th><th>用途</th></tr></thead>
       <tbody>
         <tr><td><code>guardian bypass --reason="…"</code></td><td>硬性</td><td>繞過關卡。為目前內容發出標記為「繞過」的戳記，寫入稽核紀錄。</td></tr>
+        <tr><td><code>guardian ui</code></td><td>輔助</td><td>開啟本機的控制台網頁（也可以點兩下根目錄的 <code>guardian-ui.bat</code>）：看七個階段的迴圈與目前位置，調整設定、playbook 與擋下訊息。修改前要輸入顯示在終端機的確認碼，效果等同 trust。</td></tr>
         <tr><td><code>guardian trust</code></td><td>硬性</td><td>你手改設定檔、guardian 規則區塊或 skill 之後，確認「這是我改的」。更新 hash 紀錄並替你提交這幾個檔案。有進行中的任務時不能用。</td></tr>
         <tr><td><code>guardian worktree remove 名稱 --force</code></td><td>硬性</td><td>移除還有任務或未提交修改的 worktree。移除前先留快照。</td></tr>
         <tr><td><code>guardian worktree add / remove</code></td><td>約定</td><td>建立與移除 worktree。</td></tr>

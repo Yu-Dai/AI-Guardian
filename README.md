@@ -46,6 +46,22 @@ install 會做的事：
 
 支援的 IDE：`kilo`、`claude`、`codex`、`cursor`、`windsurf`、`roo`、`antigravity`、`eli`。原生讀取 AGENTS.md 的（Kilo Code、Codex）不寫額外檔案；Claude Code 是在 `CLAUDE.md` 加一行 `@AGENTS.md`。
 
+## 控制台
+
+安裝後專案根目錄會多一個 `guardian-ui.bat`。點兩下（或在終端機執行 `guardian ui`）會在這台電腦開一個本機網頁，不對外、不連外。
+
+| 分頁 | 內容 |
+| --- | --- |
+| 工作流程 | 七個階段的迴圈，標出現在在哪一步、輪到誰、你可以做什麼。點任何一步可以看它在做什麼、guardian 把關什麼。畫面每幾秒自動更新 |
+| 設定 | 編輯鎖、子代理探索的門檻、smoke test 指令、不准 AI 修改的路徑。每一項都寫了它會改變什麼 |
+| Playbook 與提示詞 | 調整 guardian 交給 AI 讀的文字：各份 playbook、被擋下時的訊息。改過的會另存一份，可以還原成預設 |
+
+迴圈的七個階段：交代任務（你）→ 約定範圍（AI）→ 動工（AI）→ 自我檢查（guardian）→ 換人審查（另一個 AI）→ 展示與同意（你）→ 收尾（guardian），再回到第一步。「先試做再決定」是一條需要時才走的岔路。
+
+看不需要確認。修改之前要先解鎖：按下「解鎖修改」後，確認碼會顯示在啟動控制台的那個終端機視窗，由你抄到網頁上。AI 透過 IDE 啟動的控制台沒有終端機，只能看。儲存的效果等同你改完檔案再執行 `guardian trust`：提交成一筆 commit 並寫入稽核紀錄。有任務進行中時不能修改，要等任務結束。
+
+macOS 與 Linux 沒有附啟動檔，在終端機執行 `guardian ui` 即可。`--port=<埠號>` 指定埠號，`--no-open` 不自動開瀏覽器。
+
 ## 專案起步
 
 新專案開工前，先把你腦中的想法變成 AI 也確認過的脈絡。每一步都是一份 playbook，AI 執行 `guardian playbook <名稱>` 取得做法：

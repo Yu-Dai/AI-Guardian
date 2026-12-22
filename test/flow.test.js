@@ -1500,3 +1500,101 @@ test('專案文件：沒有任務時，只動到脈絡文件與架構圖的 comm
   assert.notEqual(git(dir, 'rev-parse', 'HEAD').out, before);
   assert.equal(git(dir, 'status', '--porcelain').out, '');
 });
+
+test('控制台：安裝會建立啟動檔；讀取不用確認，寫入要先解鎖，效果等同人執行 trust', async () => {
+  const dir = installedRepo();
+  assert.match(read(dir, 'guardian-ui.bat'), /node \.guardian\\tool\\bin\\guardian\.js ui/);
+  assert.ok(JSON.parse(read(dir, '.guardian/config.json')).protectedPaths.includes('guardian-ui.bat'));
+  assert.equal(git(dir, 'status', '--porcelain').out, '');
+
+  const { createServer } = require('../src/commands/ui');
+  const { requireRepo } = require('../src/lib/repo');
+  const codes = [];
+  const start = async (interactive) => {
+    const server = createServer(requireRepo(dir), { interactive, announce: c => codes.push(c) });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    return server;
+  };
+  const call = (server, method, route, body, key = '') => fetch(`http://127.0.0.1:${server.address().port}/api/${route}`, {
+    method, headers: { 'Content-Type': 'application/json', 'X-Guardian-Key': key }, body: body === undefined ? undefined : JSON.stringify(body),
+  }).then(async r => ({ status: r.status, data: await r.json() }));
+
+  // 不是從終端機啟動：只能看
+  const readonly = await start(false);
+  try {
+    const state = (await call(readonly, 'GET', 'state')).data;
+    assert.equal(state.step, 'brief');
+    assert.equal(state.canUnlock, false);
+    assert.deepEqual(state.loopSteps, ['brief', 'scope', 'work', 'check', 'audit', 'approve', 'finish']);
+    assert.match((await call(readonly, 'POST', 'unlock/request')).data.error, /只能看、不能修改/);
+    assert.equal((await call(readonly, 'PUT', 'settings', { editLock: true })).status, 400);
+    const page = await fetch(`http://127.0.0.1:${readonly.address().port}/`).then(r => r.text());
+    assert.match(page, /AI Guardian 控制台/);
+    assert.doesNotMatch(page, /https?:\/\//, '頁面不能連外');
+    // 別的網站借瀏覽器打過來（Host 不是本機）
+    const foreign = await new Promise(resolve => {
+      http.get({ host: '127.0.0.1', port: readonly.address().port, path: '/api/state', headers: { Host: 'evil.example' } }, r => resolve(r.statusCode));
+    });
+    assert.equal(foreign, 403);
+  } finally {
+    readonly.close();
+  }
+
+  const server = await start(true);
+  try {
+    // 確認碼錯誤不給鑰匙
+    await call(server, 'POST', 'unlock/request');
+    assert.equal((await call(server, 'POST', 'unlock', { code: '000' })).status, 400);
+    const key = (await call(server, 'POST', 'unlock', { code: codes[codes.length - 1] })).data.key;
+    assert.ok(key);
+    assert.equal((await call(server, 'GET', 'state', undefined, key)).data.unlocked, true);
+
+    // 設定：開編輯鎖、加 smoke、加保護路徑；guardian 自己的保護路徑拿不掉
+    const saved = await call(server, 'PUT', 'settings', {
+      editLock: true, exploreMinFiles: 12, smoke: [{ name: '基本', command: 'node -e 0' }], protectedPaths: ['config/prod.json'],
+    }, key);
+    assert.equal(saved.status, 200, JSON.stringify(saved.data));
+    const config = JSON.parse(read(dir, '.guardian/config.json'));
+    assert.equal(config.editLock.enabled, true);
+    assert.equal(config.explore.minFiles, 12);
+    assert.deepEqual(config.smoke.map(s => [s.command, s.level]), [['node -e 0', 'host']]);
+    assert.ok(config.protectedPaths.includes('config/prod.json') && config.protectedPaths.includes('.guardian/config.json'));
+    assert.match(read(dir, 'AGENTS.md'), /編輯鎖/, 'AGENTS.md 的選用段落跟著設定出現');
+    assert.equal(git(dir, 'status', '--porcelain').out, '', '修改已提交');
+    assert.equal(fs.statSync(path.join(dir, 'src/a.c')).mode & 0o222, 0, '編輯鎖立刻生效');
+    assert.doesNotMatch(guardian(dir, 'status').out, /保護內容/, '保護紀錄與內容一致，不需要再 trust');
+    assert.match((await call(server, 'PUT', 'settings', { exploreMinFiles: -1 }, key)).data.error, /整數/);
+    assert.match((await call(server, 'PUT', 'settings', { protectedPaths: ['../outside'] }, key)).data.error, /相對路徑/);
+    await call(server, 'PUT', 'settings', { editLock: false }, key);
+
+    // playbook：覆寫、指令拿到新內容、還原
+    const prompts = (await call(server, 'GET', 'prompts')).data;
+    const align = prompts.playbooks.find(p => p.id === 'align');
+    assert.equal(align.overridden, false);
+    assert.equal((await call(server, 'PUT', 'prompts/playbook/align', { text: `${align.text}\n我們部門的專案都是內網工具。\n` }, key)).status, 200);
+    assert.match(guardian(dir, 'playbook', 'align').out, /我們部門的專案都是內網工具/);
+    assert.equal((await call(server, 'DELETE', 'prompts/playbook/align', undefined, key)).status, 200);
+    assert.ok(!exists(dir, '.guardian/playbooks/align.md'));
+    assert.equal((await call(server, 'PUT', 'prompts/playbook/nope', { text: 'x' }, key)).status, 400);
+
+    // 擋下訊息：只存改過的那一則；少了段落不收
+    const msg = (await call(server, 'GET', 'prompts')).data.messages.find(m => m.id === 'human-only');
+    assert.match((await call(server, 'PUT', 'prompts/message/human-only', { text: 'title: 只有標題' }, key)).data.error, /少了這些段落/);
+    assert.equal((await call(server, 'PUT', 'prompts/message/human-only', { text: msg.text.replace(/^next: /m, 'next: （本專案）') }, key)).status, 200);
+    assert.match(read(dir, '.guardian/messages.md'), /^=== human-only ===[\s\S]*next: （本專案）/);
+    assert.doesNotMatch(read(dir, '.guardian/messages.md'), /=== not-installed ===/);
+    assert.match(guardian(dir, 'bypass', '--reason=測試用的理由').all, /本專案/, '被擋下時印出的是改過的訊息');
+    assert.equal(git(dir, 'status', '--porcelain').out, '');
+
+    // 任務進行中不能改保護檔案；目前位置跟著任務走
+    assert.equal(guardian(dir, 'start', '改 a').code, 0);
+    const during = (await call(server, 'GET', 'state', undefined, key)).data;
+    assert.equal(during.step, 'scope');
+    assert.equal(during.task.description, '改 a');
+    assert.match(during.writeBlocker, /任務結束後才能修改/);
+    assert.match((await call(server, 'PUT', 'settings', { editLock: true }, key)).data.error, /任務結束後才能修改/);
+    assert.equal((await call(server, 'GET', 'state', undefined, 'wrong')).data.unlocked, false);
+  } finally {
+    server.close();
+  }
+});

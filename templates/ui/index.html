@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Guardian 控制台</title>
+<link rel="stylesheet" href="assets/sam-brand.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <span class="top-name">AI Guardian 控制台</span>
+  <span class="top-project" id="project"></span>
+  <nav class="sections" aria-label="主要分頁">
+    <a href="#flow" data-tab="flow">工作流程</a>
+    <a href="#settings" data-tab="settings">設定</a>
+    <a href="#prompts" data-tab="prompts">Playbook 與提示詞</a>
+  </nav>
+</header>
+<div id="view"></div>
+<div id="toast" class="flash" role="status" aria-live="polite"></div>
+<noscript>這個頁面需要 JavaScript。</noscript>
+<script src="app.js"></script>
+</body>
+</html>

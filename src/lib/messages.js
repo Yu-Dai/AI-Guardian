@@ -88,4 +88,4 @@ function render(id, vars = {}, opts = {}) {
   return sections.join('\n');
 }
 
-module.exports = { Blocked, render };
+module.exports = { Blocked, render, parse, load, FIELDS, BUILTIN_PATH, OVERRIDE_RELATIVE };

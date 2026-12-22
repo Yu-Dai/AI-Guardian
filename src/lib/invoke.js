@@ -19,7 +19,7 @@ const PROJECT_INVOKE = `node ${PROJECT_BIN}`;
 const SOURCE_ROOT = path.join(__dirname, '..', '..');
 const COMMANDS = [
   'install', 'start', 'scope', 'check', 'audit', 'playbook', 'hook', 'finish', 'snapshot', 'restore',
-  'daemon', 'status', 'worktree', 'sync', 'bypass', 'trust',
+  'daemon', 'status', 'worktree', 'sync', 'bypass', 'trust', 'ui',
 ];
 const COMMAND_RE = new RegExp(`(?<![\\w./-])guardian (${COMMANDS.join('|')})\\b`, 'g');
 
