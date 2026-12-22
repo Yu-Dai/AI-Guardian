@@ -5,6 +5,7 @@
  * 寫入的都是保護檔案，效果等同人改完檔案再執行 guardian trust；是不是人在操作由 ui 指令把關，這裡不判斷。
  */
 
+const smokeList = require('./smoke');
 const fs = require('fs');
 const path = require('path');
 const git = require('./git');
@@ -100,7 +101,7 @@ function setupItems(repo, config) {
   const docFilled = Boolean(config.projectDoc) && projectDocState(repo.root, config.projectDoc) === STATE_OK;
   return [
     { id: 'align', done: docFilled },
-    { id: 'verify', done: (config.smoke || []).length > 0 },
+    { id: 'verify', done: smokeList.hasAny(repo, config) },
     { id: 'arch', done: Boolean(config.archMap) && fs.existsSync(path.join(repo.root, config.archMap)) },
     { id: 'doc', done: docFilled },
   ];

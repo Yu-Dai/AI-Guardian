@@ -29,7 +29,7 @@ const DEFAULTS = {
   ],
   build: { command: '', timeoutSec: 600 },
   // 每項：{ name, command, level: 'host' | 'manual', timeoutSec }
-  // level=manual 是上板驗證這類只能由人確認的項目：不執行、不擋，但會列在報告與日誌裡
+  // level=manual 是只能由人確認的項目：不執行、不擋，但會列在報告與日誌裡
   smoke: [],
   review: {
     enabled: false,
@@ -59,9 +59,9 @@ const DEFAULTS = {
   fallback: { allowed: false, switches: [] },
   // 靜態檢查會擋下新增的 .env、金鑰、憑證檔；確定不是機密的路徑由人列在 allow（樣式同宣告的範圍）
   secretFiles: { allow: [] },
-  // 編輯鎖（選用）：沒有進行中的任務時，把進版控的檔案設成唯讀，AI 沒先 start 就改檔會寫入失敗。
-  // 由人把 enabled 改成 true 後執行 guardian trust；AGENTS.md 裡的說明只在啟用時才有
-  editLock: { enabled: false },
+  // 編輯鎖（預設開啟）：沒有進行中的任務時，把進版控的檔案設成唯讀，AI 沒先 start 就改檔會寫入失敗。
+  // 要關掉：由人把 enabled 改成 false 後執行 guardian trust；AGENTS.md 裡的說明只在啟用時才有
+  editLock: { enabled: true },
   // 進版控的檔案達到 minFiles 個時，start 會建議 AI 把程式碼探索交給 subagent，省下主對話的 context。設成 0 停用
   explore: { minFiles: 30 },
   // 專案脈絡文件空白時怎麼起步：專案自己的檔案達到 minFiles 個就當成既有專案（playbook onboard：先調查再提問），

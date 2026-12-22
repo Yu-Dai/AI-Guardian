@@ -2,6 +2,7 @@
 
 /** status：專案現況；sync：SVN 專案把使用者 svn update 後的變更記成一筆同步 commit。 */
 
+const { hasAny: hasAnySmoke } = require('../lib/smoke');
 const guide = require('../lib/guide');
 const path = require('path');
 const fs = require('fs');
@@ -43,7 +44,7 @@ function collectStatus(repo, config) {
       .map(e => ({ name: e.name, idleDays: e.idleDays, task: e.task ? e.task.description : null, dirty: e.dirty })),
     daemon: daemon.running(repo),
     // 專案起步時該有、但工具無法強制的東西；缺了只提醒
-    smokeMissing: config.mode === MODE_DEV && !(config.smoke || []).length,
+    smokeMissing: config.mode === MODE_DEV && !hasAnySmoke(repo, config),
     archMapMissing: config.archMap && !fs.existsSync(path.join(repo.root, config.archMap)) ? config.archMap : null,
     setupTips: guide.setupTips(repo, config),
     guide: guide.locate(repo, config),

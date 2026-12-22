@@ -1005,7 +1005,7 @@ test('引導：install、start、status 依專案起步的進度指出下一步'
   const skipped = guardian(dir, 'start', 'first', '--align=skip');
   assert.equal(skipped.code, 0, skipped.all);
   assert.match(skipped.out, /使用者表示不需要對齊/);
-  assert.match(skipped.out, /還沒有設定 smoke test/);
+  assert.match(skipped.out, /還沒有任何 smoke test/);
   assert.match(skipped.out, /還沒有架構圖/);
   assert.ok(exists(dir, '.git/guardian/align.json'), '回答要記下來，同一份工作目錄只問一次');
 
@@ -1307,7 +1307,7 @@ test('編輯鎖（選用）：啟用後沒有任務時檔案唯讀，start 解�
   const path = require('node:path');
   const writable = (dir, file) => Boolean(fs.statSync(path.join(dir, file)).mode & 0o200);
 
-  // 預設關閉：不碰任何檔案權限，AGENTS.md 沒有這一段
+  // 關閉時（測試輔助函式預設關掉）：不碰任何檔案權限，AGENTS.md 沒有這一段
   const dir = installedRepo();
   guardian(dir, 'status');
   assert.equal(writable(dir, 'src/a.c'), true);
@@ -1600,4 +1600,60 @@ test('控制台：安裝會建立啟動檔；讀取不用確認，寫入要先�
   } finally {
     server.close();
   }
+});
+
+test('編輯鎖預設開啟：全新安裝後沒有任務時檔案唯讀，AGENTS.md 帶著說明', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = installedRepo(undefined, { editLock: true });
+  assert.equal(JSON.parse(read(dir, '.guardian/config.json')).editLock.enabled, true);
+  assert.equal(Boolean(fs.statSync(path.join(dir, 'src/a.c')).mode & 0o200), false);
+  assert.match(read(dir, 'AGENTS.md'), /### 編輯鎖（這個專案已啟用）/);
+  assert.match(guardian(dir, 'start', '改 a').all, /檔案已解鎖/);
+  assert.equal(Boolean(fs.statSync(path.join(dir, 'src/a.c')).mode & 0o200), true);
+});
+
+test('smoke：AI 自己新增與移除，check 會執行；沒有時只提醒不擋', () => {
+  const dir = installedRepo();
+  // 清單是進版控的檔案，要在任務裡改
+  assert.match(guardian(dir, 'smoke', 'add', '基本', 'node -e 0').all, /沒有進行中的任務|先.*guardian start/);
+
+  guardian(dir, 'start', '改 a');
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 7; }\n');
+
+  // 一條都沒有：check 照樣通過，只多一句提醒
+  const bare = guardian(dir, 'check');
+  assert.equal(bare.code, 0, bare.all);
+  assert.match(bare.all, /適不適合設計一條 smoke test/);
+  assert.match(bare.all, /沒有真的執行程式/);
+
+  // 現在就跑不過的指令不收
+  const bad = guardian(dir, 'smoke', 'add', '壞的', 'node -e "process.exit(3)"');
+  assert.notEqual(bad.code, 0);
+  assert.match(bad.all, /現在就跑不過，沒有收進清單/);
+  assert.equal(exists(dir, '.guardian/smoke.json'), false);
+
+  const added = guardian(dir, 'smoke', 'add', '檔案還在', 'node -e "require(\'fs\').accessSync(\'src/a.c\')"');
+  assert.equal(added.code, 0, added.all);
+  assert.match(guardian(dir, 'smoke').all, /檔案還在.*由你維護/);
+  assert.match(guardian(dir, 'smoke', 'add', '檔案還在', 'node -e 0').all, /已經有一條/);
+
+  // 清單不用宣告範圍；check 會執行它，提醒改成問「驗得到嗎」
+  const ok = guardian(dir, 'check');
+  assert.equal(ok.code, 0, ok.all);
+  assert.match(ok.all, /現有的 1 條 smoke test 驗得到嗎/);
+  assert.match(read(dir, '.guardian/report.md'), /通過：檔案還在/);
+
+  // 它驗的東西壞了，check 就擋下
+  git(dir, 'mv', 'src/a.c', 'src/gone.c');
+  const broken = guardian(dir, 'check');
+  assert.notEqual(broken.code, 0);
+  git(dir, 'mv', 'src/gone.c', 'src/a.c');
+
+  // 設定檔裡的那幾條只有人能改
+  setConfig(dir, c => { c.smoke = [{ name: '人定的', command: 'node -e 0', level: 'host' }]; });
+  assert.match(guardian(dir, 'smoke', 'remove', '人定的').all, /只有使用者能改/);
+  assert.equal(guardian(dir, 'smoke', 'remove', '檔案還在').code, 0);
+  assert.deepEqual(JSON.parse(read(dir, '.guardian/smoke.json')), []);
 });

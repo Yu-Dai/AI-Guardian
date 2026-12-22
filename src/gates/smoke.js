@@ -1,20 +1,21 @@
 'use strict';
 
 /**
- * 第 5 關：smoke test。
- * driver 的驗證分三級：編譯通過（第 4 關）、主機端腳本（level=host，這裡執行）、
- * 上板驗證（level=manual，機器跑不了，標記為待人工確認，不擋但會留在報告與日誌）。
+ * 第 5 關：smoke test。清單來自 AI 維護的 .guardian/smoke.json 與設定檔的 smoke（見 lib/smoke.js）。
+ * level=host 的指令在這裡執行；level=manual 是機器跑不了、只能由人確認的項目，不擋但會留在報告與日誌。
  */
 
 const { runCommand } = require('./runner');
 const { pass, fail, skip } = require('./result');
 
-const LEVEL_MANUAL = 'manual';
+const smoke = require('../lib/smoke');
+
+const { LEVEL_MANUAL } = smoke;
 const DEFAULT_TIMEOUT_SEC = 300;
 
 function run(ctx) {
-  const items = ctx.config.smoke || [];
-  if (!items.length) return skip('未設定 smoke test（.guardian/config.json 的 smoke）');
+  const items = smoke.all(ctx.repo, ctx.config);
+  if (!items.length) return skip('還沒有任何 smoke test');
 
   const notes = [];
   for (const item of items) {

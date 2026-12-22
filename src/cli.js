@@ -48,6 +48,7 @@ const COMMANDS = {
   install: { load: () => require('./commands/install').runInstall, valueFlags: ['ides', 'mode'] },
   start: { load: () => require('./commands/start').runStart },
   scope: { load: () => require('./commands/scope').runScope, valueFlags: ['reason'] },
+  smoke: { load: () => require('./commands/smoke').runSmoke },
   check: { load: () => require('./commands/check').runCheck },
   audit: { load: () => require('./commands/audit').runAudit },
   playbook: { load: () => require('./commands/playbook').runPlaybook },

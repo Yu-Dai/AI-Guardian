@@ -7,6 +7,7 @@
  * 這裡的「審查」不是 state.js 的稽核紀錄（audit.jsonl），兩者無關。
  */
 
+const smokeList = require('./smoke');
 const fs = require('fs');
 const path = require('path');
 const playbook = require('./playbook');
@@ -52,7 +53,7 @@ function renderResultSkeleton(tree) {
 
 function renderBrief({ repo, config, task, tree, declaration, changeList, base }) {
   const guide = playbook.load(repo.root, PLAYBOOK_NAME).text.trimEnd();
-  const smoke = (config.smoke || []).map(s => `- ${s.name || s.command}：\`${s.command || '（人工確認）'}\`${s.level === 'manual' ? '（人工確認，不會自動執行）' : ''}`);
+  const smoke = smokeList.all(repo, config).map(s => `- ${s.name || s.command}：\`${s.command || '（人工確認）'}\`${s.level === 'manual' ? '（人工確認，不會自動執行）' : ''}`);
   const switches = ((config.fallback && config.fallback.switches) || []).map(s => `- ${s.file}：符合 \`${s.on}\` 表示開啟`);
   return [
     '# 審查交接檔',
@@ -77,7 +78,7 @@ function renderBrief({ repo, config, task, tree, declaration, changeList, base }
     '',
     changeList.length ? changeList.map(l => `- ${l}`).join('\n') : '（沒有變更）',
     '',
-    '### 設定檔登記的 smoke test',
+    '### 登記的 smoke test（check 會執行）',
     '',
     smoke.length ? smoke.join('\n') : '（空的）',
     '',

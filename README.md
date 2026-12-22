@@ -105,7 +105,9 @@ guardian finish --approved      你同意後：併回、寫任務日誌（.guard
 ```
 
 check 的六關：宣告是否填完 → 範圍比對 → 靜態檢查 → 編譯 → smoke test → AI review。
-編譯、smoke、AI review 在 `.guardian/config.json` 設定，沒設定就略過。
+編譯、AI review 在 `.guardian/config.json` 設定，沒設定就略過。
+
+smoke test 由 AI 隨任務維護：`guardian smoke add "<名稱>" "<指令>"` 新增（guardian 會當場跑一次，跑不過不收）、`guardian smoke remove "<名稱>"` 移除，清單存在 `.guardian/smoke.json`，不用宣告範圍。check 通過後會提醒 AI 想一下這次的功能適不適合加一條；只提醒，不擋。想鎖死不讓 AI 動的檢查，由人寫在 `.guardian/config.json` 的 `smoke`。一條都沒有時，check 不會真的執行程式。
 靜態檢查內建五條規則：TODO 類標記、舊版備份檔名、衝突標記、機密檔（`.env`、金鑰、憑證）、Fallback 開關。機密檔請加進 `.gitignore`；確定不是機密的路徑由人列在設定檔的 `secretFiles.allow`。
 
 ### Fallback 開關
@@ -192,12 +194,13 @@ guardian restore protected  # 還原被改動的 guardian 規則區塊、設定�
 - 做法指引：複製 `templates/playbooks/` 裡要改的那份到專案的 `.guardian/playbooks/`。隔離審查的六個檢查項代號（`smoke`、`fallback` 等）請保留。
 - 靜態規則：在專案的 `.guardian/checks/` 放 `*.js`，介面見 `src/gates/static.js` 開頭的說明。
 
-## 編輯鎖（選用，實驗中）
+## 編輯鎖（預設開啟）
 
-預設關閉。AI 常常沒有先 `guardian start` 就直接改檔時可以打開：沒有進行中的任務時，進版控的檔案會被設成唯讀，AI 的寫入會直接失敗；`guardian start` 解鎖，`guardian finish` 之後再鎖上。
+沒有進行中的任務時，進版控的檔案會被設成唯讀，AI 的寫入會直接失敗；`guardian start` 解鎖，`guardian finish` 之後再鎖上。
 
-- 啟用：把 `.guardian/config.json` 的 `editLock.enabled` 改成 `true`，執行 `guardian trust`。`AGENTS.md` 會多一段說明，告訴 AI 寫入失敗代表還沒開任務。
-- 停用：改回 `false`，再執行 `guardian trust`。檔案解鎖，`AGENTS.md` 的那一段也會拿掉。
+- 啟用時 `AGENTS.md` 會有一段說明，告訴 AI 寫入失敗代表還沒開任務。
+- 停用：把 `.guardian/config.json` 的 `editLock.enabled` 改成 `false`，執行 `guardian trust`（或在控制台的「設定」關掉）。檔案解鎖，`AGENTS.md` 的那一段也會拿掉。
+- 舊版本安裝的專案不會自動打開：設定檔裡已經寫著 `false`，要開請改成 `true` 再執行 `guardian trust`。
 - 你自己要手動改檔時，同樣要先開任務，或先停用。
 - 限制：擋不住新增檔案；會改檔案權限的人或工具繞得過；用「寫暫存檔再改名」方式存檔的工具不受唯讀屬性限制。它是提醒，不是防線。
 

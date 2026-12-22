@@ -6,6 +6,7 @@
  * 這裡只讀取狀態，不改任何東西。
  */
 
+const { hasAny: hasAnySmoke } = require('./smoke');
 const fs = require('fs');
 const path = require('path');
 const git = require('./git');
@@ -35,8 +36,8 @@ function setupTips(repo, config) {
   if (config.projectDoc && projectDocState(repo.root, config.projectDoc) === STATE_UNFILLED && alignSkipped(repo)) {
     tips.push(`${config.projectDoc} 還是空白模板（使用者表示先不填）。之後要補：guardian playbook align`);
   }
-  if (config.mode === MODE_DEV && !(config.smoke || []).length) {
-    tips.push('還沒有設定 smoke test（check 的第 5 關會略過）。手上的任務做完後向使用者提議補上：guardian playbook debug-system');
+  if (config.mode === MODE_DEV && !hasAnySmoke(repo, config)) {
+    tips.push('還沒有任何 smoke test（check 不會真的執行程式）。做任務時想一下適不適合加一條：guardian smoke add "<名稱>" "<指令>"；不知道怎麼驗就看 guardian playbook debug-system');
   }
   if (config.archMap && !fs.existsSync(path.join(repo.root, config.archMap))) {
     tips.push(`還沒有架構圖（${config.archMap}）。手上的任務做完後向使用者提議補上：guardian playbook arch-map`);

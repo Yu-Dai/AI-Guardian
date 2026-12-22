@@ -5,6 +5,7 @@
  * 不依賴 start：沒有任務時直接拿「HEAD 與工作區的差異」當變更範圍。
  */
 
+const smoke = require('../lib/smoke');
 const guide = require('../lib/guide');
 const git = require('../lib/git');
 const { requireRepo } = require('../lib/repo');
@@ -113,6 +114,7 @@ async function runCheck(cwd) {
     console.log(`  ${i + 1}. ${r.title}：${label}${r.status === 'skip' && r.notes[0] ? `（${r.notes[0]}）` : ''}`);
   });
   console.log(`  ${reportHint}`);
+  if (task && task.kind !== 'lab' && config.mode !== MODE_SCRIPT) console.log(`  ${smokeReminder(repo, config)}`);
   if (config.mode === MODE_SCRIPT) {
     console.log('  下一步：需要保存結果就 git add -A && git commit，完成後 guardian finish。');
   } else if (task) {
@@ -121,6 +123,15 @@ async function runCheck(cwd) {
     console.log('  提醒：目前沒有任務，commit 仍會被擋。要讓 AI 提交請先 guardian start。');
   }
   return 0;
+}
+
+/** 只提醒、不擋：適不適合為這次的功能加一條 smoke test，由 AI 自己判斷。 */
+function smokeReminder(repo, config) {
+  const count = smoke.all(repo, config).filter(s => s.level !== smoke.LEVEL_MANUAL).length;
+  const how = 'guardian smoke add "<名稱>" "<指令>"';
+  return count
+    ? `想一下：這次做的功能，現有的 ${count} 條 smoke test 驗得到嗎？驗不到、而且寫得出一行指令來驗，就加一條（${how}）再重跑 check。不適合就照下一步繼續。`
+    : `想一下：這次做的功能，適不適合設計一條 smoke test（一行指令，跑完能判斷主要流程有沒有通）？適合就加（${how}）再重跑 check；目前一條都沒有，所以剛剛的檢查沒有真的執行程式。不適合就照下一步繼續。`;
 }
 
 module.exports = { runCheck };

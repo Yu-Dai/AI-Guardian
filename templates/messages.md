@@ -378,3 +378,24 @@ what: {{detail}}
 why: 同步 commit 是把使用者 svn update 後的變更記成一筆紀錄，只能在沒有進行中任務的主線上做。
 next: {{next}}
 forbidden: 不要自己執行 svn update。
+
+=== smoke-usage ===
+title: guardian smoke 用法不正確
+what: {{detail}}
+why: smoke test 是 check 會親自執行的指令，用來確認做出來的東西真的能動。清單由你隨任務維護。
+next: guardian smoke（列出全部）
+guardian smoke add "<名稱>" "<指令>"（指令成功時結束碼要是 0）
+guardian smoke remove "<名稱>"
+forbidden: 不要加一條永遠會過的指令來充數（例如只印一行字）。
+
+=== smoke-add-failed ===
+title: 這條 smoke test 現在就跑不過，沒有收進清單
+what: 「{{name}}」的指令 {{command}} 執行失敗：
+{{detail}}
+完整輸出：{{evidence}}
+why: 收進清單的指令每次 check 都會執行。現在就失敗的指令收進來，下一次 check 一定卡住。
+next: 看輸出判斷是哪一種：
+  程式真的有問題：先修好程式，再重新 guardian smoke add。
+  指令寫錯了（路徑、參數、環境裡沒有這個工具）：改成這台電腦上跑得起來的指令再加。
+  這個功能沒辦法用一行指令驗：不用加，繼續原本的工作。
+forbidden: 不要改成一條不驗任何東西的指令來通過。

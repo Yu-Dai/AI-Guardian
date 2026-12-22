@@ -2,6 +2,7 @@
 
 /** 第 2 關：實際變更與宣告是否一致、有沒有未宣告的刪除、有沒有碰保護路徑。 */
 
+const { SMOKE_FILE } = require('../lib/smoke');
 const { matchesAny } = require('../lib/match');
 const { verifyManifest, BLOCK_KEY } = require('../lib/protect');
 const { AGENTS_FILE } = require('../lib/agents');
@@ -45,7 +46,8 @@ function run(ctx) {
 
   // 新增與修改互相通融：宣告「要修改」的檔案如果在 baseline 不存在，實際上就是新增
   // 專案脈絡文件由 AI 隨任務維護，更新它不需要宣告（刪除仍要）
-  const editable = [...scope.modify, ...scope.add, ...(config.projectDoc ? [config.projectDoc] : [])];
+  // smoke test 的清單也是 AI 隨任務維護的（guardian smoke）
+  const editable = [...scope.modify, ...scope.add, SMOKE_FILE, ...(config.projectDoc ? [config.projectDoc] : [])];
   const outOfRange = [...added, ...modified].filter(f => !matchesAny(f, editable));
   if (outOfRange.length) {
     return fail('scope-out-of-range', 'scope-out-of-range', { detail: list([...new Set(outOfRange)]) });

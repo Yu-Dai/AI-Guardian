@@ -268,7 +268,7 @@ function suggestions(s) {
   const missing = id => !s.setup.find(x => x.id === id).done;
   const list = [];
   if (!s.inSetup && missing('doc')) list.push(['專案脈絡文件還是空白。', '換一個對話，AI 就不知道這個專案在做什麼。請 AI 找你對齊後把它填起來。']);
-  if (missing('verify')) list.push(['還沒有 smoke test。', '自我檢查只會比對改動範圍，不會真的執行程式。請 AI 幫你定一條，或到「設定」自己填。']);
+  if (missing('verify')) list.push(['還沒有 smoke test。', '自我檢查只會比對改動範圍，不會真的執行程式。跟 AI 說「幫這個專案加一條 smoke test」，它會自己設定。']);
   if (missing('arch')) list.push(['還沒有架構圖。', '請 AI 畫一張給你確認，它對架構的理解和你一樣。']);
   return list;
 }

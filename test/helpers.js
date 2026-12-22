@@ -58,9 +58,9 @@ function exists(dir, file) {
 /**
  * 已有一筆 commit 的 git 專案，並完成 guardian install。
  * 預設關掉展示關卡（finish 不必帶 --approved）與隔離審查，讓其他測試專注在各自要驗的事；
- * 要測它們時傳 approval: true、audit: true；要測「脈絡文件空白時先問使用者」傳 align: true。
+ * 要測它們時傳 approval: true、audit: true；要保留預設開啟的編輯鎖傳 editLock: true；要測「脈絡文件空白時先問使用者」傳 align: true。
  */
-function installedRepo(files = { 'src/a.c': 'int a(void) { return 1; }\n', 'src/b.c': 'int b(void) { return 2; }\n' }, { approval = false, audit = false, ides = 'kilo,claude', align = false } = {}) {
+function installedRepo(files = { 'src/a.c': 'int a(void) { return 1; }\n', 'src/b.c': 'int b(void) { return 2; }\n' }, { approval = false, audit = false, ides = 'kilo,claude', align = false, editLock = false } = {}) {
   const dir = tempDir();
   git(dir, 'init', '--quiet');
   git(dir, 'symbolic-ref', 'HEAD', 'refs/heads/main');
@@ -71,6 +71,8 @@ function installedRepo(files = { 'src/a.c': 'int a(void) { return 1; }\n', 'src/
   const preset = {};
   if (!approval) preset.finish = { mode: 'merge', requireApproval: false };
   if (!audit) preset.audit = { enabled: false };
+  // 編輯鎖預設開啟；多數測試會在任務外直接改檔來佈置情境，所以這裡預設關掉
+  if (!editLock) preset.editLock = { enabled: false };
   if (Object.keys(preset).length) write(dir, '.guardian/config.json', JSON.stringify(preset, null, 2) + '\n');
   git(dir, 'add', '-A');
   git(dir, 'commit', '--quiet', '-m', 'init');
