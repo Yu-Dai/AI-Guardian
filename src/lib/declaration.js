@@ -28,6 +28,8 @@ const HEADING_KEYS = [
 ];
 const HEADING_RE = /^#{2,3}\s+(.*)$/;
 const NONE_RE = /^(無|沒有|none|n\/a|na)[。.]?$/i;
+// 範本裡每個待填的位置各有一行不重複的佔位文字：AI 的編輯工具靠比對原文取代，空行或只有「-」會對不準
+const PLACEHOLDER_RE = /^(?:[-*]\s*)?（待填[:：][^）]*）$/;
 const LIST_ITEM_RE = /^[-*]\s*(?:\[[ xX]\]\s*)?(.*)$/;
 
 function renderDeclaration(vars) {
@@ -59,7 +61,7 @@ function splitSections(text) {
 function meaningfulLines(lines) {
   return (lines || [])
     .map(l => l.trim())
-    .filter(l => l && !l.startsWith('>') && !/^<!--.*-->$/.test(l) && !/^[-*_]$/.test(l));
+    .filter(l => l && !l.startsWith('>') && !/^<!--.*-->$/.test(l) && !/^[-*_]$/.test(l) && !PLACEHOLDER_RE.test(l));
 }
 
 function parseList(lines) {

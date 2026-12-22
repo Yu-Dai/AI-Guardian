@@ -131,6 +131,7 @@ function labTask(repo, config, task) {
     next: [
       '照 guardian playbook lab 的步驟做實驗（不用宣告、不用 check，可以隨時 commit）。',
       ...exploreSteps(repo, config),
+      '打算留下來的修改直接改在正式位置的檔案上（例如 src/ 裡原本的檔案），不要另存一份副本到實驗目錄：轉正時是照檔案路徑帶過來的，副本帶不回正式位置。',
       '做到可以展示就停下來，把結果與變更清單（guardian status 會列出）給使用者看。不要在實驗分支上繼續把正式功能做完。',
       '由使用者決定，不要自己選：',
       '     丟掉：guardian finish --discard',

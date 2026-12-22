@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { writeText } = require('./util');
 const { toProjectForm } = require('./invoke');
+const { IDES } = require('./ide');
 
 const AGENTS_FILE = 'AGENTS.md';
 const BLOCK_BEGIN = '<!-- guardian:begin（這一段由 guardian install 維護，請勿手改） -->';
@@ -23,10 +24,17 @@ function enabledFeatures(config) {
   return { editLock: Boolean(config && config.editLock && config.editLock.enabled) };
 }
 
+/** 所選 IDE 裡該用哪個 subagent 工具探索（定義在 ide.js）；沒有對應寫法就不寫。 */
+function exploreTools(config) {
+  const tools = ((config && config.ides) || []).filter(k => IDES[k] && IDES[k].explore).map(k => `${IDES[k].label}：${IDES[k].explore}`);
+  return tools.length ? `（${tools.join('；')}）` : '';
+}
+
 function renderBlock(config) {
   const features = enabledFeatures(config);
   const template = fs.readFileSync(TEMPLATE_PATH, 'utf8').replace(/\r\n/g, '\n')
-    .replace(OPTIONAL_RE, (_, name, text) => (features[name] ? `\n${text}` : '\n'));
+    .replace(OPTIONAL_RE, (_, name, text) => (features[name] ? `\n${text}` : '\n'))
+    .replace('{{exploreTools}}', exploreTools(config));
   // 區塊是寫給「把專案拉下來的人的 AI」看的：指令一律用專案內那一份工具的寫法
   const body = toProjectForm(template.trim());
   return `${BLOCK_BEGIN}\n${body}\n${BLOCK_END}`;
