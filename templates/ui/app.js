@@ -83,6 +83,8 @@ const NOW = {
   approve: { title: 'AI 做完了，輪到你看結果', body: '這次修改已經通過自我檢查與審查。你同意之前，AI 不能收尾，修改也不會併回主線。',
     todo: ['請 AI 實際執行一次，讓你親眼看到結果', '滿意：在對話裡回覆「同意」，AI 會收尾', '不滿意：直接說哪裡要改，流程回到第 3 步'] },
   finish: { title: '正在收尾', body: 'AI 正在把修改併回主線。完成後迴圈回到第 1 步。', todo: ['不用做什麼'] },
+  stray: { title: '有修改不在任何任務裡', body: '專案裡有還沒提交的修改，但沒有進行中的任務。通常是 AI 沒有先開任務就直接改了檔案，這些修改沒有經過檢查。',
+    todo: ['請 AI 執行 guardian status，照指示把這些修改納入一個任務', '不要的修改可以請 AI 還原', '常常發生的話，到「設定」打開編輯鎖'] },
   lab: { title: '實驗中，看完由你決定', body: 'AI 正在實驗分支上試做。實驗不會被併回主線。',
     todo: ['請 AI 把試做的結果展示給你', '看完告訴 AI：丟掉、整個轉成正式任務、或只留下哪幾個檔案'] },
 };
@@ -201,7 +203,8 @@ function renderFlow(s) {
   const key = currentKey(s);
   if (!ui.selected) ui.selected = key === 'setup' ? 'align' : key;
   const select = id => { ui.selected = id; render(); };
-  const now = NOW[key];
+  const stray = s.stage === 'pending-no-task';
+  const now = NOW[stray ? 'stray' : key];
   const failed = key === 'check' && s.task && s.task.lastCheck && !s.task.lastCheck.passed;
   const loop = s.loopSteps;
   const cur = loop.indexOf(s.step);
@@ -216,7 +219,7 @@ function renderFlow(s) {
     h('section', { class: 'hero' }, h('div', { class: 'wrap' },
       h('div', { class: 'ring-box' }, ring(s, select)),
       h('div', { class: 'now' },
-        h('div', { class: 'now-where' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), `現在在這裡：${where}`),
+        h('div', { class: 'now-where' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), stray ? '需要你注意：沒有任務卻有修改' : `現在在這裡：${where}`),
         h('h1', null, failed ? '檢查沒過，AI 正在修正' : now.title),
         h('p', null, failed ? `上次檢查沒過（${s.task.lastCheck.failedRule || '詳見報告'}）。AI 會照報告的「下一步」修正後再檢查一次。` : now.body),
         h('ol', null, now.todo.map(x => h('li', null, x))),
