@@ -31,7 +31,8 @@
 1. `guardian playbook debug-system`
 2. `guardian playbook arch-map`
 3. `guardian playbook project-doc`
-4. 全部做完後停下來：告訴使用者專案脈絡已經建立，請他交代第一個要做的任務。不要自己挑一個功能開始做。
+4. 把專案脈絡文件與架構圖提交：`git add` 這兩個檔案後 `git commit`（專案文件不需要開任務就能提交；這個 commit 裡不要放別的檔案）。
+5. 全部做完後停下來：告訴使用者專案脈絡已經建立，請他交代第一個要做的任務。不要自己挑一個功能開始做。
 
 ## 不要做
 

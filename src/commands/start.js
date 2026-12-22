@@ -25,6 +25,7 @@ const { matchesAny } = require('../lib/match');
 const { display } = require('../lib/invoke');
 const { projectDocState, alignSkipped, recordAlignSkipped, STATE_UNFILLED } = require('../lib/projectdoc');
 const guide = require('../lib/guide');
+const docs = require('../lib/docs');
 
 const BASE_LATEST = 'latest';
 const BASE_CURRENT = 'current';
@@ -230,6 +231,10 @@ function runStart(cwd, { flags, positional }) {
   }
 
   ensureHead(repo);
+  // 起步階段填好的專案文件還沒提交：先替它們提交一筆，不要混進這個任務
+  const docFiles = docs.pendingFiles(repo);
+  const docsCommitted = docs.onlyDocs(docFiles, config);
+  if (docsCommitted) docs.commitDocs(repo, docFiles);
   const pending = pendingChanges(repo, config, request.isLab);
   // guardian 建立的 worktree 是游離 HEAD（目標分支通常已在主目錄取出），要回到哪個分支記在 worktree 紀錄裡
   const worktreeInfo = worktrees.isLinked(repo) ? worktrees.readInfo(repo) : null;
@@ -331,6 +336,7 @@ function runStart(cwd, { flags, positional }) {
   // 未提交的變更下面會完整列出，這裡不重複
   for (const d of decisions.filter(x => x.topic !== 'pending-changes')) console.log(`  紀錄：${d.note}`);
   if (!daemon.running(repo)) console.log('  [提醒] 背景快照沒有在執行（不影響你繼續）。完成後請轉告使用者：可執行 guardian daemon start。');
+  if (docsCommitted) console.log(`  已先把專案文件的修改提交成一筆 commit（${docFiles.join('、')}），不算進這個任務。`);
   if (pending) {
     console.log(`  [注意] 開始前工作區已有 ${pending.lines.length} 項還沒提交的變更，已算進這個任務，並預填到宣告的範圍：`);
     for (const line of pending.lines) console.log(`    - ${line}`);

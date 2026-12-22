@@ -1466,3 +1466,37 @@ test('安裝：專案裡帶著 .git 的資料夾（clone 進來的參考專案�
   assert.match(linked.out, /已經被這個專案記成「連結」而不是內容：docs\/ref-proj/);
   assert.match(git(dir, 'ls-files', '--stage').out, /^160000/m);
 });
+
+test('專案文件：沒有任務時，只動到脈絡文件與架構圖的 commit 可以提交；start 會先替它們提交', () => {
+  const dir = installedRepo();
+  // 填好脈絡文件、畫了架構圖
+  write(dir, 'PROJECT.md', '# 專案\n\n## 目標\n\n記庫存。\n');
+  write(dir, 'docs/architecture.html', '<html></html>\n');
+  const status = guardian(dir, 'status');
+  assert.equal(JSON.parse(guardian(dir, 'status', '--json').out).guide.stage, 'docs-pending');
+  assert.match(status.out, /專案文件有還沒提交的修改[\s\S]*git add [\s\S]*git commit/);
+
+  git(dir, 'add', 'PROJECT.md', 'docs/architecture.html');
+  const committed = git(dir, 'commit', '-m', '更新專案文件');
+  assert.equal(committed.code, 0, committed.err);
+  assert.equal(JSON.parse(guardian(dir, 'status', '--json').out).guide.stage, 'idle');
+
+  // 混了別的檔案就照舊擋下
+  write(dir, 'PROJECT.md', '# 專案\n\n## 目標\n\n記庫存與匯出。\n');
+  write(dir, 'src/a.c', 'int a(void) { return 9; }\n');
+  git(dir, 'add', '-A');
+  const mixed = git(dir, 'commit', '-m', 'mixed');
+  assert.notEqual(mixed.code, 0);
+  assert.match(mixed.err, /沒有進行中的任務/);
+  git(dir, 'reset', '-q');
+  git(dir, 'checkout', '-q', '--', 'src/a.c');
+
+  // 只剩專案文件沒提交時 start：先替它提交，任務是乾淨的
+  const before = git(dir, 'rev-parse', 'HEAD').out;
+  const started = guardian(dir, 'start', '改 a');
+  assert.equal(started.code, 0, started.all);
+  assert.match(started.out, /已先把專案文件的修改提交成一筆 commit（PROJECT\.md）/);
+  assert.doesNotMatch(started.out, /開始前工作區已有/);
+  assert.notEqual(git(dir, 'rev-parse', 'HEAD').out, before);
+  assert.equal(git(dir, 'status', '--porcelain').out, '');
+});

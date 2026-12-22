@@ -12,10 +12,17 @@ const { locate } = require('../lib/repo');
 const { loadConfig, MODE_DEV } = require('../lib/config');
 const { Blocked } = require('../lib/messages');
 const { readTask, readStamps } = require('../lib/state');
+const { onlyDocs } = require('../lib/docs');
 
 const SHORT_SHA_LENGTH = 10;
 const HOOK_PRE_COMMIT = 'pre-commit';
 const HOOK_RELOCK = 'relock';
+
+/** 這次 commit 相對於 HEAD 動到的檔案。 */
+function stagedFiles(repo) {
+  if (!git.hasHead(repo)) return [];
+  return git.out(['diff', '--cached', '--name-only', '-z'], { cwd: repo.root }).split('\0').filter(Boolean);
+}
 
 function runHook(cwd, { positional }) {
   // 編輯鎖的補鎖已經由 cli 在每個指令結尾做了；這裡只要讓它整個重做
@@ -36,6 +43,8 @@ function runHook(cwd, { positional }) {
   const task = readTask(repo);
   // 沒有任務卻在合併中：是使用者自己 git pull 或 git merge 後解衝突的 commit
   if (!task && fs.existsSync(path.join(repo.gitDir, 'MERGE_HEAD'))) throw new Blocked('commit-merge-no-task');
+  // 專案起步時還沒有任務：只動到專案文件（脈絡文件、架構圖）的 commit 放行
+  if (!task && onlyDocs(stagedFiles(repo), config)) return 0;
   if (!task) throw new Blocked('commit-no-task');
   // 實驗任務可以自由 commit：它的分支不會被合併，進主線前還要轉正走完整關卡
   if (task.kind === 'lab') return 0;

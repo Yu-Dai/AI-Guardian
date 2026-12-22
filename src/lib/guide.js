@@ -19,6 +19,7 @@ const { projectDocState, alignSkipped, STATE_UNFILLED } = require('./projectdoc'
 const { alignOpening } = require('./playbook');
 const { toPosix } = require('./util');
 const { IDES } = require('./ide');
+const docs = require('./docs');
 const { matchesAny } = require('./match');
 
 const MAX_LISTED = 12;
@@ -116,7 +117,23 @@ function auditHandoff(repo) {
 function noTask(repo, config) {
   // 沒有任務卻已經改了檔案，比什麼都急：先講這件事。接著的 start 仍會引導去對齊
   const pending = git.hasHead(repo) ? changeLines(git.diffTrees(repo, git.treeOf(repo, 'HEAD'), git.worktreeTree(repo))) : [];
-  if (pending.length) {
+  const docFiles = docs.pendingFiles(repo);
+  const docsOnly = docs.onlyDocs(docFiles, config);
+  const unfilled = config.projectDoc && projectDocState(repo.root, config.projectDoc) === STATE_UNFILLED && !alignSkipped(repo);
+  // 只動到專案文件：文件填完了就提交（不需要開任務）；還沒填完就繼續起步的流程
+  if (docsOnly && !unfilled) {
+    return {
+      stage: 'docs-pending',
+      now: '專案文件有還沒提交的修改（專案文件不需要開任務就能提交）：',
+      details: listed(pending),
+      next: [
+        `和使用者確認內容沒問題後提交：git add ${docFiles.join(' ')} && git commit -m "更新專案文件"`,
+        '提交後等使用者交代要做的事。修改其他檔案之前，先執行 guardian start "<任務描述>"。',
+      ],
+      notes: [],
+    };
+  }
+  if (pending.length && !docsOnly) {
     return {
       stage: 'pending-no-task',
       now: `沒有進行中的任務，卻有 ${pending.length} 項還沒提交的變更：`,
