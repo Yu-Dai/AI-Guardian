@@ -18,6 +18,8 @@ const { changeLines } = require('./report');
 const { projectDocState, alignSkipped, STATE_UNFILLED } = require('./projectdoc');
 const { alignOpening } = require('./playbook');
 const { toPosix } = require('./util');
+const { IDES } = require('./ide');
+const { matchesAny } = require('./match');
 
 const MAX_LISTED = 12;
 
@@ -39,6 +41,26 @@ function setupTips(repo, config) {
     tips.push(`還沒有架構圖（${config.archMap}）。手上的任務做完後向使用者提議補上：guardian playbook arch-map`);
   }
   return tips;
+}
+
+/**
+ * 專案長大之後，探索程式碼會吃掉主對話大量的 context。達到門檻時建議交給 subagent，只把結論帶回來。
+ * @returns {string[]} 不需要時回傳空陣列
+ */
+function exploreSteps(repo, config) {
+  const min = config.explore ? config.explore.minFiles : 0;
+  if (!min) return [];
+  // 只算專案自己的檔案：工具複本、設定與 IDE 的 skill 目錄不算
+  const own = f => f && !matchesAny(f, ['.guardian/', ...config.protectedPaths]);
+  const count = git.git(['ls-files', '-z'], { cwd: repo.root }).split('\0').filter(own).length;
+  if (count < min) return [];
+  const hasMap = config.archMap && fs.existsSync(path.join(repo.root, config.archMap));
+  const tools = (config.ides || []).filter(k => IDES[k] && IDES[k].explore).map(k => `${IDES[k].label}：${IDES[k].explore}`);
+  return [
+    `這個專案有 ${count} 個檔案。${hasMap ? '架構圖上找不到的部分，' : ''}不要在這個對話裡大量讀檔，把探索交給 subagent，只把結論帶回來${tools.length ? `（${tools.join('；')}）` : ''}。`,
+    '     交代它回報：相關檔案的路徑、入口函式、誰呼叫誰、要注意的既有做法。不要它貼整段程式碼。',
+    '     你的工具沒有 subagent 時：用搜尋找到位置後只讀需要的片段，不要整檔讀。',
+  ];
 }
 
 function docsToRead(repo, config) {
@@ -100,7 +122,7 @@ function noTask(repo, config) {
   };
 }
 
-function labTask(repo, task) {
+function labTask(repo, config, task) {
   const changes = listed(changeLines(git.diffTrees(repo, task.baselineTree, git.worktreeTree(repo))));
   return {
     stage: 'lab',
@@ -108,6 +130,7 @@ function labTask(repo, task) {
     details: changes.length ? changes : ['（還沒有任何變更）'],
     next: [
       '照 guardian playbook lab 的步驟做實驗（不用宣告、不用 check，可以隨時 commit）。',
+      ...exploreSteps(repo, config),
       '做到可以展示就停下來，把結果與變更清單（guardian status 會列出）給使用者看。不要在實驗分支上繼續把正式功能做完。',
       '由使用者決定，不要自己選：',
       '     丟掉：guardian finish --discard',
@@ -196,6 +219,7 @@ function regularTask(repo, config, task) {
       details: parsed ? parsed.missing : [],
       next: [
         ...(read ? [read] : []),
+        ...exploreSteps(repo, config),
         '打開 .guardian/current-task.md，填完「範圍、入口、驗證方式、不做什麼」',
         '只改宣告範圍內的檔案',
         '改完執行 guardian check',
@@ -252,7 +276,7 @@ function regularTask(repo, config, task) {
 function locate(repo, config) {
   const task = readTask(repo);
   if (!task) return noTask(repo, config);
-  if (lab.isLab(task)) return labTask(repo, task);
+  if (lab.isLab(task)) return labTask(repo, config, task);
   return regularTask(repo, config, task);
 }
 

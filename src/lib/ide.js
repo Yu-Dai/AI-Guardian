@@ -17,7 +17,11 @@ const REFERENCE_NOTE = '完整的專案規則與 guardian 流程見 [AGENTS.md](
 const IMPORT_LINE = '@AGENTS.md';
 
 const IDES = {
-  kilo: { label: 'Kilo Code', skillDir: '.kilocode/skills/', pointer: null },
+  kilo: {
+    label: 'Kilo Code', skillDir: '.kilocode/skills/', pointer: null,
+    // 探索程式碼時該用哪個 subagent 工具。Kilo 另有 agent_manager，那是開獨立 worktree 的較重任務用的，拿來探索會失敗
+    explore: '用 task 工具、子代理類型選 explore；不要用 agent_manager',
+  },
   claude: {
     label: 'Claude Code', skillDir: '.claude/skills/',
     // Claude Code 讀 CLAUDE.md，不讀 AGENTS.md；@ 開頭是它的匯入語法

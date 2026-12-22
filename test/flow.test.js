@@ -1361,3 +1361,27 @@ test('編輯鎖（選用）：啟用後沒有任務時檔案唯讀，start 解�
   assert.equal(writable(dir, 'src/a.c'), true);
   assert.doesNotMatch(read(dir, 'AGENTS.md'), /編輯鎖/);
 });
+
+test('探索引導：專案檔案數達到門檻時，start 建議把探索交給 subagent，並依 IDE 寫明工具', () => {
+  // 小專案不提
+  const small = installedRepo();
+  assert.doesNotMatch(guardian(small, 'start', '改 a').out, /subagent/);
+
+  const files = {};
+  for (let i = 0; i < 5; i += 1) files[`src/m${i}.c`] = `int m${i};\n`;
+  const dir = installedRepo(files, { ides: 'kilo' });
+  setConfig(dir, c => { c.explore = { minFiles: 5 }; });
+  const started = guardian(dir, 'start', '改 m0');
+  assert.match(started.out, /把探索交給 subagent[\s\S]*Kilo Code：用 task 工具、子代理類型選 explore；不要用 agent_manager/);
+  assert.match(started.out, /交代它回報：相關檔案的路徑/);
+  assert.match(guardian(dir, 'status').out, /把探索交給 subagent/);
+
+  // 沒有對應寫法的 IDE 只給通用說法；設成 0 停用
+  const other = installedRepo(files, { ides: 'claude' });
+  setConfig(other, c => { c.explore = { minFiles: 5 }; });
+  const generic = guardian(other, 'start', '--lab', '試做').out;
+  assert.match(generic, /把探索交給 subagent/);
+  assert.doesNotMatch(generic, /agent_manager/);
+  setConfig(dir, c => { c.explore = { minFiles: 0 }; });
+  assert.doesNotMatch(guardian(dir, 'status').out, /subagent/);
+});

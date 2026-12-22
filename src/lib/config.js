@@ -62,6 +62,8 @@ const DEFAULTS = {
   // 編輯鎖（選用）：沒有進行中的任務時，把進版控的檔案設成唯讀，AI 沒先 start 就改檔會寫入失敗。
   // 由人把 enabled 改成 true 後執行 guardian trust；AGENTS.md 裡的說明只在啟用時才有
   editLock: { enabled: false },
+  // 進版控的檔案達到 minFiles 個時，start 會建議 AI 把程式碼探索交給 subagent，省下主對話的 context。設成 0 停用
+  explore: { minFiles: 30 },
   maxConsecutiveFailures: 3,
 };
 
