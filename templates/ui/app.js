@@ -99,9 +99,12 @@ const PLAYBOOK_INFO = {
   audit: ['隔離審查', '換人審查時，交給審查者讀。', '決定審查者要檢查哪些事。'],
 };
 
+/** 被擋下的訊息依出現的時機分組；代號與 templates/messages.md 的 group 一致 */
+const MESSAGE_GROUPS = [['start', '開任務時'], ['check', '自我檢查時'], ['commit', '提交時'], ['finish', '審查與收尾時'], ['any', '任何時候']];
+
 const ui = { tab: 'flow', state: null, stateJson: '', selected: null, showGuide: false,
   draft: null, prompts: null, promptId: null, promptText: null, showDefault: false, filter: '',
-  unlocking: false, key: sessionStorage.getItem(KEY_STORE) || '' };
+  unlocking: false, code: '', dirty: false, key: sessionStorage.getItem(KEY_STORE) || '' };
 
 /* ---------- 小工具 ---------- */
 
@@ -277,7 +280,7 @@ function suggestions(s) {
 
 async function requestUnlock() {
   try {
-    await api('POST', 'unlock/request');
+    ui.code = (await api('POST', 'unlock/request')).code;
     ui.unlocking = true;
     render();
     const input = document.getElementById('code');
@@ -296,30 +299,28 @@ async function submitCode(code) {
   } catch (e) { toast(e.message, true); }
 }
 
-/** 頁面底部的儲存列：唯讀、被擋、未解鎖、可儲存四種狀態。 */
+/** 頁面底部的儲存列：被擋、輸入確認碼、未解鎖、可儲存四種狀態。 */
 function saveBar(s, { dirtyText, cleanText, saveLabel, onSave, onDiscard, dirty }) {
-  if (!s.canUnlock) {
-    return h('div', { class: 'bar' }, h('div', { class: 'bar-text' }, h('strong', null, '這個控制台只能看，不能修改'),
-      h('span', null, '它不是從終端機啟動的。請你自己開啟：Windows 點兩下根目錄的 guardian-ui.bat，macOS 與 Linux 執行 ./guardian-ui.sh。')));
-  }
+  ui.dirty = Boolean(dirty);
+  const cls = dirty ? 'bar dirty' : 'bar';
   if (s.writeBlocker) return h('div', { class: 'bar' }, h('div', { class: 'bar-text' }, h('strong', null, '現在不能修改'), h('span', null, s.writeBlocker)));
   if (ui.unlocking) {
     const input = h('input', { id: 'code', class: 'field mono', inputmode: 'numeric', autocomplete: 'off', 'aria-label': '確認碼',
       onkeydown: e => { if (e.key === 'Enter') submitCode(input.value); } });
-    return h('div', { class: 'bar' }, h('div', { class: 'bar-text' }, h('strong', null, '輸入確認碼'),
-      h('span', null, '確認碼顯示在啟動控制台的那個終端機視窗。這是為了確認操作的是你，不是 AI。')),
+    return h('div', { class: cls }, h('div', { class: 'bar-text' }, h('strong', null, '照著輸入這組確認碼：', h('span', { class: 'code-show mono' }, ui.code)),
+      h('span', null, '這是為了確認你真的要修改保護檔案，不是誤觸。')),
       input, h('button', { type: 'button', class: 'btn', onclick: () => { ui.unlocking = false; render(); } }, '取消'),
       h('button', { type: 'button', class: 'btn primary', onclick: () => submitCode(input.value) }, '解鎖'));
   }
   if (!s.unlocked) {
-    return h('div', { class: 'bar' }, h('div', { class: 'bar-text' }, h('strong', null, '修改之前要先解鎖'),
-      h('span', null, '設定與 playbook 是保護檔案，只有你能改。按下後，確認碼會顯示在啟動控制台的終端機視窗。')),
+    return h('div', { class: cls }, h('div', { class: 'bar-text' }, h('strong', null, dirty ? '有修改還沒儲存。儲存之前要先解鎖' : '修改之前要先解鎖'),
+      h('span', null, '設定與 playbook 是保護檔案。按下後畫面會顯示一組確認碼，照著輸入就能修改。')),
       h('button', { type: 'button', class: 'btn primary', onclick: requestUnlock }, '解鎖修改'));
   }
-  return h('div', { class: 'bar' }, h('div', { class: 'bar-text' }, h('strong', null, dirty ? dirtyText : cleanText),
-    h('span', null, '儲存後會提交成一筆 commit，並記在稽核紀錄裡。')),
-    onDiscard && h('button', { type: 'button', class: 'btn', disabled: !dirty, onclick: onDiscard }, '放棄修改'),
-    h('button', { type: 'button', class: 'btn primary', disabled: !dirty, onclick: onSave }, saveLabel));
+  return h('div', { class: cls }, h('div', { class: 'bar-text' }, h('strong', null, dirty ? dirtyText : cleanText),
+    h('span', null, dirty ? '儲存後會提交成一筆 commit，並記在稽核紀錄裡。' : '改了任何一項之後，這裡會出現儲存按鈕。')),
+    dirty && onDiscard && h('button', { type: 'button', class: 'btn', onclick: onDiscard }, '放棄修改'),
+    dirty && h('button', { type: 'button', class: 'btn primary', onclick: onSave }, saveLabel));
 }
 
 /* ---------- 設定 ---------- */
@@ -366,10 +367,11 @@ function renderSettings(s) {
 
   return h('main', { class: 'page narrow' },
     h('h1', null, '設定'),
-    h('p', { class: 'lead' }, '每一項都寫了它會改變什麼。不確定就維持預設，預設值適合大多數專案。這些設定存在 ', h('code', null, '.guardian/config.json'), '，AI 不能自己改，只有你能從這裡套用。'),
+    h('p', { class: 'lead' }, '每一項都寫了它會改變什麼。不確定就維持預設，預設值適合大多數專案。這些設定存在 ', h('code', null, '.guardian/config.json'), '，是保護檔案，要解鎖才能修改。',
+      s.unlockHistory.length ? ` 最近在這裡解鎖的時間：${s.unlockHistory.map(time).join('、')}。不是你按的話，代表有別人或 AI 動過設定。` : ''),
     h('section', { class: 'card' }, h('h2', null, 'AI 的行為'),
       h('div', { class: 'setting' },
-        h('div', { class: 'setting-text' }, h('strong', null, '編輯鎖　', h('span', { class: 'tag' }, '實驗中')),
+        h('div', { class: 'setting-text' }, h('strong', null, '編輯鎖'),
           h('span', { class: 'muted' }, '沒有任務時，把專案檔案設成唯讀。AI 一改就會被擋下，只能先開任務。適合常常「討論完就直接動手」的模型。'),
           h('span', { class: 'muted small' }, '影響：你自己手動改檔也會被擋，要先開任務或暫時關閉。擋不住新增檔案。')),
         h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(d.editLock), 'aria-label': '編輯鎖',
@@ -449,7 +451,7 @@ function renderPrompts(s) {
   const item = all.find(x => `${x.kind}:${x.id}` === ui.promptId);
   const info = item.kind === 'playbook' ? (PLAYBOOK_INFO[item.id] || [item.title, 'AI 執行這份 playbook 時。', '決定 AI 這件事怎麼做。'])
     : item.kind === 'agents' ? [item.title, '每次開新對話，AI 工具會自動載入。', '這一段由 guardian 依設定產生，不能在這裡改。開關選用功能（例如編輯鎖）時它會跟著變。']
-      : [item.title, 'AI 的操作被 guardian 擋下的當下。', '決定 AI 被擋下後怎麼修正。固定四段：哪裡沒過（what）、為什麼（why）、下一步（next）、禁止的捷徑（forbidden）。'];
+      : [item.title, item.when || 'AI 的操作被 guardian 擋下的當下。', '決定 AI 被擋下後怎麼修正。固定四段：哪裡沒過（what）、為什麼（why）、下一步（next）、禁止的捷徑（forbidden）。'];
   const dirty = item.editable && ui.promptText !== item.text;
   const entry = x => h('button', { type: 'button', class: 'item', 'aria-pressed': String(x === item), onclick: () => pickPrompt(x) },
     h('span', { class: 'item-text' }, h('b', null, x.kind === 'playbook' ? (PLAYBOOK_INFO[x.id] || [x.title])[0] : x.title), h('span', null, x.kind === 'message' ? x.id : x.path)),
@@ -467,7 +469,10 @@ function renderPrompts(s) {
         h('h2', null, `被擋下時的訊息（${ui.prompts.messages.length} 則）`),
         h('input', { class: 'field', 'aria-label': '搜尋訊息', placeholder: '搜尋訊息', value: ui.filter,
           oninput: e => { ui.filter = e.target.value; const pos = e.target.selectionStart; render(); const f = document.querySelector('.list input'); f.focus(); f.setSelectionRange(pos, pos); } }),
-        shown.map(entry)),
+        MESSAGE_GROUPS.map(([id, label]) => {
+          const inGroup = shown.filter(x => (x.group || 'any') === id);
+          return inGroup.length ? [h('h3', null, `${label}（${inGroup.length}）`), inGroup.map(entry)] : null;
+        })),
       h('section', { class: 'card editor' },
         h('div', { class: 'row' }, h('h2', null, info[0]),
           h('span', { class: item.overridden ? 'tag warn' : 'tag' }, !item.editable ? '不能在這裡修改' : item.overridden ? '已調整，和預設不同' : '使用預設')),
@@ -497,8 +502,14 @@ function render() {
     if (a.dataset.tab === ui.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   const scroll = window.scrollY;
+  // 整頁重畫時保留左側清單捲到哪裡，否則每點一則都會跳回最上面
+  const oldList = view.querySelector('.list');
+  const listScroll = oldList ? oldList.scrollTop : 0;
+  ui.dirty = false;
   view.replaceChildren(ui.tab === 'settings' ? renderSettings(s) : ui.tab === 'prompts' ? renderPrompts(s) : renderFlow(s));
   window.scrollTo(0, scroll);
+  const newList = view.querySelector('.list');
+  if (newList) newList.scrollTop = listScroll;
 }
 
 async function refresh(force) {
@@ -527,6 +538,8 @@ function route() {
   window.scrollTo(0, 0);
 }
 
+// 有修改還沒儲存就要離開或重新整理時，瀏覽器會先問一次
+window.addEventListener('beforeunload', e => { if (ui.dirty) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('hashchange', route);
 route();
 refresh(true);

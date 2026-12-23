@@ -17,7 +17,7 @@ const editlock = require('./editlock');
 const invoke = require('./invoke');
 const { DEFAULTS, loadConfig } = require('./config');
 const { IDES } = require('./ide');
-const { readTask } = require('./state');
+const { readTask, audit, readAudit } = require('./state');
 const { verifyManifest } = require('./protect');
 const { projectDocState, STATE_OK } = require('./projectdoc');
 const { readJson, writeJson, writeText } = require('./util');
@@ -190,7 +190,7 @@ function readPrompts(repo) {
   const overridePath = path.join(repo.root, messages.OVERRIDE_RELATIVE);
   const overrides = fs.existsSync(overridePath) ? messages.parse(fs.readFileSync(overridePath, 'utf8')) : {};
   const blocked = Object.keys(builtin).map(id => ({
-    kind: 'message', id, title: builtin[id].title || id,
+    kind: 'message', id, title: builtin[id].title || id, group: builtin[id].group, when: builtin[id].when,
     text: serializeMessage(overrides[id] || builtin[id]), defaultText: serializeMessage(builtin[id]),
     overridden: Boolean(overrides[id]), path: '.guardian/messages.md', editable: true,
   }));
@@ -304,7 +304,21 @@ function saveSettings(repo, patch) {
   return accept(repo, 'settings');
 }
 
+const UNLOCK_AUDIT = 'ui-unlock';
+
+function recordUnlock(repo) {
+  audit(repo, UNLOCK_AUDIT);
+}
+
+const UNLOCK_HISTORY = 3;
+
+/** @returns {string[]} 最近幾次在控制台解鎖修改的時間，新的在前。不是使用者自己按的，從這裡看得出來 */
+function unlockHistory(repo) {
+  return readAudit(repo).filter(e => e.type === UNLOCK_AUDIT).slice(-UNLOCK_HISTORY).reverse().map(e => e.at);
+}
+
 module.exports = {
+  recordUnlock, unlockHistory,
   LAUNCHER_FILES, LOOP_STEPS, Refused,
   ensureLaunchers, lockedPaths, readState, readPrompts, savePlaybook, saveMessage, saveSettings,
 };

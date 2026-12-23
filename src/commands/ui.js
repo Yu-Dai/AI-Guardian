@@ -3,8 +3,9 @@
 /**
  * ui：在這台電腦上開一個本機網頁（控制台），顯示工作流程與目前位置，調整設定、playbook 與擋下訊息。
  *   - 只聽 127.0.0.1，不對外。
- *   - 讀取不需要確認。寫入的都是保護檔案，要先解鎖：伺服器把確認碼印在啟動它的終端機，由人抄到網頁上。
- *     AI 透過 IDE 啟動的沒有終端機，拿不到確認碼，只能看。這和 guardian trust 的判定方式一致。
+ *   - 讀取不需要確認。寫入的都是保護檔案，要先解鎖：按下解鎖時隨機產生一組確認碼顯示在網頁上，照著輸入。
+ *     這防的是誤觸與順手亂改，不是防線：有命令列的 AI 刻意連上來就拿得到確認碼。所以每次解鎖都記進稽核紀錄，
+ *     並把上次解鎖的時間顯示在網頁上，不是使用者自己按的看得出來。
  */
 
 const fs = require('fs');
@@ -21,8 +22,8 @@ const HOST = '127.0.0.1';
 const DEFAULT_PORT = 4173;
 const PORT_TRIES = 20;
 const MAX_BODY_BYTES = 1024 * 1024;
-const CODE_MIN = 100000;
-const CODE_MAX = 1000000;
+const CODE_MIN = 1000;
+const CODE_MAX = 10000;
 const MAX_CODE_ATTEMPTS = 5;
 const KEY_HEADER = 'x-guardian-key';
 const TYPES = {
@@ -68,12 +69,7 @@ function serveStatic(res, urlPath) {
   return send(res, 200, fs.readFileSync(file), TYPES[path.extname(file)] || 'application/octet-stream');
 }
 
-/**
- * @param {object} repo
- * @param {{interactive: boolean, announce: (code: string) => void}} options
- *   interactive：啟動它的是不是有人在看的終端機；announce：把確認碼顯示給那個人
- */
-function createServer(repo, { interactive, announce }) {
+function createServer(repo) {
   let pending = null; // { code, attempts }
   const keys = new Set();
 
@@ -85,17 +81,15 @@ function createServer(repo, { interactive, announce }) {
   async function api(req, res, route) {
     const method = req.method;
     if (method === 'GET' && route === 'state') {
-      return send(res, 200, { ...consoleData.readState(repo), canUnlock: interactive, unlocked: unlocked(req) });
+      return send(res, 200, { ...consoleData.readState(repo), unlocked: unlocked(req), unlockHistory: consoleData.unlockHistory(repo) });
     }
     if (method === 'GET' && route === 'prompts') return send(res, 200, consoleData.readPrompts(repo));
     if (method === 'GET' && route === 'report') {
       return send(res, 200, fs.existsSync(repo.reportPath) ? fs.readFileSync(repo.reportPath, 'utf8') : '還沒有報告。', TYPES['.txt']);
     }
     if (method === 'POST' && route === 'unlock/request') {
-      if (!interactive) throw new consoleData.Refused('這個控制台不是從終端機啟動的，只能看、不能修改。請你自己執行根目錄的啟動檔或 guardian ui。');
       pending = { code: String(crypto.randomInt(CODE_MIN, CODE_MAX)), attempts: 0 };
-      announce(pending.code);
-      return send(res, 200, { sent: true });
+      return send(res, 200, { code: pending.code });
     }
     if (method === 'POST' && route === 'unlock') {
       const body = await readBody(req);
@@ -103,9 +97,10 @@ function createServer(repo, { interactive, announce }) {
       pending.attempts += 1;
       if (String(body.code || '').trim() !== pending.code) {
         if (pending.attempts >= MAX_CODE_ATTEMPTS) pending = null;
-        throw new consoleData.Refused(pending ? '確認碼不對。看一下啟動控制台的那個終端機視窗。' : '確認碼錯太多次，已作廢。請重新要求一組。');
+        throw new consoleData.Refused(pending ? '確認碼不對，照畫面上顯示的那組數字輸入。' : '確認碼錯太多次，已作廢。請重新要求一組。');
       }
       pending = null;
+      consoleData.recordUnlock(repo);
       const key = crypto.randomBytes(24).toString('hex');
       keys.add(key);
       return send(res, 200, { key });
@@ -161,19 +156,13 @@ function openBrowser(url) {
 async function runUi(cwd, { flags }) {
   const repo = requireRepo(cwd);
   loadConfig(repo);
-  const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  const server = createServer(repo, {
-    interactive,
-    announce: code => console.log(`\n[guardian] 網頁要求解鎖修改。確認碼：${code}\n  把它輸入到網頁上。不是你自己按的就不要輸入。\n`),
-  });
+  const server = createServer(repo);
   const first = flags.port ? Number(flags.port) : DEFAULT_PORT;
   if (!Number.isInteger(first) || first < 1 || first > 65535) throw new Error('--port 要是 1 到 65535 的整數。');
   const port = await listen(server, first, flags.port ? 0 : PORT_TRIES);
   const url = `http://${HOST}:${port}/`;
   console.log(`[guardian] 控制台：${url}`);
-  console.log(interactive
-    ? '  可以看流程與目前位置。要修改設定或 playbook 時，網頁會請你輸入顯示在這個視窗的確認碼。'
-    : '  這次不是從終端機啟動，控制台只能看、不能修改。');
+  console.log('  可以看流程與目前位置。要修改設定或 playbook 時，網頁會顯示一組確認碼請你照著輸入。');
   console.log('  關掉這個視窗或按 Ctrl+C 就會停止。');
   if (!flags['no-open']) openBrowser(url);
   return null;

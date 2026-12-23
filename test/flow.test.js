@@ -1514,9 +1514,8 @@ test('控制台：安裝會建立啟動檔；讀取不用確認，寫入要先�
 
   const { createServer } = require('../src/commands/ui');
   const { requireRepo } = require('../src/lib/repo');
-  const codes = [];
-  const start = async (interactive) => {
-    const server = createServer(requireRepo(dir), { interactive, announce: c => codes.push(c) });
+  const start = async () => {
+    const server = createServer(requireRepo(dir));
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return server;
   };
@@ -1524,14 +1523,13 @@ test('控制台：安裝會建立啟動檔；讀取不用確認，寫入要先�
     method, headers: { 'Content-Type': 'application/json', 'X-Guardian-Key': key }, body: body === undefined ? undefined : JSON.stringify(body),
   }).then(async r => ({ status: r.status, data: await r.json() }));
 
-  // 不是從終端機啟動：只能看
-  const readonly = await start(false);
+  // 還沒解鎖：只能看
+  const readonly = await start();
   try {
     const state = (await call(readonly, 'GET', 'state')).data;
     assert.equal(state.step, 'brief');
-    assert.equal(state.canUnlock, false);
+    assert.deepEqual(state.unlockHistory, []);
     assert.deepEqual(state.loopSteps, ['brief', 'scope', 'work', 'check', 'audit', 'approve', 'finish']);
-    assert.match((await call(readonly, 'POST', 'unlock/request')).data.error, /只能看、不能修改/);
     assert.equal((await call(readonly, 'PUT', 'settings', { editLock: true })).status, 400);
     const page = await fetch(`http://127.0.0.1:${readonly.address().port}/`).then(r => r.text());
     assert.match(page, /AI Guardian 控制台/);
@@ -1545,13 +1543,23 @@ test('控制台：安裝會建立啟動檔；讀取不用確認，寫入要先�
     readonly.close();
   }
 
-  const server = await start(true);
+  const server = await start();
   try {
     // 確認碼錯誤不給鑰匙
-    await call(server, 'POST', 'unlock/request');
+    // 確認碼顯示在網頁上（四位數），照著輸入就解鎖；每次解鎖都留紀錄
+    const { code } = (await call(server, 'POST', 'unlock/request')).data;
+    assert.match(code, /^\d{4}$/);
     assert.equal((await call(server, 'POST', 'unlock', { code: '000' })).status, 400);
-    const key = (await call(server, 'POST', 'unlock', { code: codes[codes.length - 1] })).data.key;
+    const key = (await call(server, 'POST', 'unlock', { code })).data.key;
     assert.ok(key);
+    assert.equal((await call(server, 'GET', 'state')).data.unlockHistory.length, 1);
+    // 每則訊息都有時機分組與觸發情境，控制台才能分組並說明什麼情況下會出現
+    const { GROUPS } = require('../src/lib/messages');
+    for (const m of (await call(server, 'GET', 'prompts')).data.messages) {
+      assert.ok(GROUPS.includes(m.group), `${m.id} 沒有 group`);
+      assert.ok(m.when && m.when.length > 8, `${m.id} 沒有 when`);
+      assert.doesNotMatch(m.text, /^(group|when):/m, `${m.id}：只給人看的說明不該出現在可編輯的內容裡`);
+    }
     assert.equal((await call(server, 'GET', 'state', undefined, key)).data.unlocked, true);
 
     // 設定：開編輯鎖、加 smoke、加保護路徑；guardian 自己的保護路徑拿不掉

@@ -11,6 +11,10 @@ const path = require('path');
 const BUILTIN_PATH = path.join(__dirname, '..', '..', 'templates', 'messages.md');
 const OVERRIDE_RELATIVE = path.join('.guardian', 'messages.md');
 const FIELDS = ['title', 'what', 'why', 'next', 'forbidden'];
+// 只給人看的說明（控制台用）：這一則屬於哪個時機、什麼情況下出現。不會送給 AI
+const META_FIELDS = ['group', 'when'];
+const GROUPS = ['start', 'check', 'commit', 'finish', 'any'];
+const PARSED_FIELDS = [...FIELDS, ...META_FIELDS];
 const STOP_ID = 'stop';
 
 class Blocked extends Error {
@@ -36,7 +40,7 @@ function parse(text) {
     }
     if (!current) continue;
     const kv = line.match(/^(\w+):\s?(.*)$/);
-    if (kv && FIELDS.includes(kv[1])) {
+    if (kv && PARSED_FIELDS.includes(kv[1])) {
       field = kv[1];
       current[field] = kv[2];
     } else if (field) {
@@ -88,4 +92,4 @@ function render(id, vars = {}, opts = {}) {
   return sections.join('\n');
 }
 
-module.exports = { Blocked, render, parse, load, FIELDS, BUILTIN_PATH, OVERRIDE_RELATIVE };
+module.exports = { Blocked, render, parse, load, FIELDS, GROUPS, BUILTIN_PATH, OVERRIDE_RELATIVE };

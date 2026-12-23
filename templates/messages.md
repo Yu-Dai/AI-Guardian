@@ -1,14 +1,19 @@
 guardian 的所有「擋下」訊息。每則固定四段：what（哪裡沒過）、why（為什麼有這條）、next（下一步）、forbidden（禁止的捷徑）。
 要調整引導文字改這份檔案即可，不用改程式。專案可以在 .guardian/messages.md 用同樣格式逐則覆寫。
 {{名稱}} 會被程式帶入的內容取代。
+group 與 when 只給人看（控制台用來分組、說明這一則在什麼情況下出現），不會送給 AI，專案也不能覆寫。
 
 === stop ===
 title: 停手
+group: any
+when: 任何一關連續失敗到上限時，取代那一則原本的「下一步」。
 next: 同一條規則已連續失敗 {{count}} 次。停手，不要再改、不要再重跑。
 向使用者回報：卡在哪一關、你試過什麼、報告檔 .guardian/report.md 的內容，等使用者決定下一步。
 
 === not-installed ===
 title: 這個資料夾還沒有安裝 guardian
+group: any
+when: AI 在還沒安裝 guardian 的資料夾執行 guardian 指令時。
 what: 找不到 git repo 或 .guardian/config.json。
 why: 所有關卡都靠安裝時建立的本機 git 與設定檔運作。
 next: 請使用者在專案資料夾執行 guardian install，完成後再重跑剛才的指令。
@@ -17,6 +22,8 @@ forbidden: 不要自己 git init，也不要手動建立 .guardian 內的檔案�
 
 === human-only ===
 title: 這個指令只能由人執行
+group: any
+when: AI 自己執行了 guardian trust、guardian bypass 這類只能由你執行的指令時。
 what: {{command}} 需要在互動式終端機由人輸入確認碼，目前不是互動式終端機。
 why: 繞過關卡與重新信任保護檔案會寫入稽核紀錄，必須由人負責。
 next: 向使用者說明你被哪一關擋下、為什麼想繞過，由使用者自己決定要不要在終端機執行。
@@ -24,6 +31,8 @@ forbidden: 不要嘗試用其他方式模擬輸入，也不要改用 git commit 
 
 === start-task-exists ===
 title: 這個目錄已有進行中的任務
+group: start
+when: 上一個任務還沒收尾，AI 又執行 guardian start 想開新任務時。
 what: 進行中的任務：{{description}}（分支 {{branch}}，開始於 {{startedAt}}）。
 why: 一個目錄同時只能有一個任務，否則範圍比對與戳記會混在一起。
 next: 先把目前任務做完：guardian check → git add -A && git commit → guardian finish。
@@ -33,6 +42,8 @@ forbidden: 不要刪除 .git 內的任務狀態，不要自己建立 worktree �
 
 === start-doc-unfilled ===
 title: 專案脈絡文件還是空白的，先和使用者對齊大方向
+group: start
+when: 專案脈絡文件還是空白模板，AI 第一次開正式任務時。同一份工作目錄只會問一次。
 what: {{doc}} 還是空白模板：這個專案還沒有記下目標、非目標、環境與階段。
 why: 專案剛開始時先把大方向對齊，之後每個任務、每個新 session 才有共同的依據。只有專案一開始需要做這一次。
 next: 先不要動工。執行 guardian playbook {{playbook}}，照內容做。{{lead}}
@@ -43,6 +54,8 @@ forbidden: 不要主動提議跳過，不要沒有使用者的明確表示就加
 
 === start-protected-pending ===
 title: 工作區有還沒提交的保護檔案變更
+group: start
+when: AI 開任務時，設定檔、規則或 guardian 工具本身有還沒由你確認的修改。
 what: 開始任務前，以下受保護的檔案（guardian 的設定、規則或工具本體）有還沒提交的變更：
 {{detail}}
 why: 任務開始前還沒提交的變更會算進這個任務，而保護檔案不能由任務修改；它們要由人確認。
@@ -51,6 +64,8 @@ forbidden: 不要自己提交、還原或修改這些檔案。
 
 === start-svn-pending ===
 title: SVN 專案有還沒同步的變更
+group: start
+when: SVN 專案：AI 開任務時，工作區有還沒記成 commit 的變更（通常是你剛做完 svn update）。
 what: 開始任務前，工作區有以下還沒記成 commit 的變更：
 {{detail}}
 why: 在 SVN 專案裡，這些多半是 svn update 帶進來的別人的修改；任務開始前還沒提交的變更會算進這個任務，別人的修改不該算在裡面。
@@ -59,6 +74,8 @@ forbidden: 不要自己執行 guardian sync 或 git commit 來清掉這些變更
 
 === start-lab-exists ===
 title: 這個目錄有進行中的實驗
+group: start
+when: 實驗還沒結束，AI 又想開新任務或新實驗時。
 what: 進行中的實驗：{{description}}（分支 {{branch}}，開始於 {{startedAt}}）。
 why: 一個目錄同時只能有一個任務或實驗。
 next: 問使用者這個實驗要怎麼處理：
@@ -69,6 +86,8 @@ forbidden: 不要自己決定丟掉使用者還沒看過的實驗。
 
 === start-behind ===
 title: 本機落後上游
+group: start
+when: AI 開任務時，本機分支比遠端舊。
 what: 目前分支 {{branch}} 落後 {{upstream}} 共 {{behind}} 筆 commit。
 why: 要基於最新版還是目前這一版動工，只有使用者知道；有人就是要基於舊版改。
 next: 問使用者「要用最新版還是目前版本？」，再依回答重跑：
@@ -78,6 +97,8 @@ forbidden: 不要自己決定，不要自己執行 git pull、git merge 或 git 
 
 === start-diverged ===
 title: 本機與上游已分歧，無法直接更新到最新版
+group: start
+when: AI 開任務時，本機和遠端各有對方沒有的 commit。
 what: 分支 {{branch}} 無法快轉到 {{upstream}}：
 {{detail}}
 why: 本機有上游沒有的變更，硬合併可能產生衝突，這要由人處理。
@@ -89,6 +110,8 @@ forbidden: 不要自己執行 git pull、git merge、git rebase、git reset。
 
 === no-task ===
 title: 目前沒有進行中的任務
+group: any
+when: AI 沒有先開任務，就執行 check、scope、audit、finish、smoke 這類需要任務的指令時。
 what: 這個目錄沒有任務狀態，{{command}} 需要先有任務。
 why: 範圍比對、戳記與任務日誌都掛在任務上。
 next: 執行 guardian start "<任務描述>" 開始任務。
@@ -96,6 +119,8 @@ forbidden: 不要手動建立任務狀態檔。
 
 === scope-usage ===
 title: guardian scope 用法不正確
+group: check
+when: AI 用 guardian scope 擴大範圍，但沒附理由、路徑寫錯，或想把整個專案宣告成範圍時。
 what: {{detail}}
 why: 範圍的每一次修改都要留下理由，會寫進報告與任務日誌。
 next: guardian scope <modify|add|delete> <路徑...> --reason="<為什麼需要擴大範圍>"
@@ -104,6 +129,8 @@ forbidden: 不要為了過關而宣告整個專案（例如 `**` 或 `/`）。
 
 === declaration-missing ===
 title: 找不到任務宣告檔
+group: check
+when: AI 執行 check 時，任務單（.guardian/current-task.md）不見了。
 what: .guardian/current-task.md 不存在。
 why: check 要拿宣告的範圍和實際變更比對。
 next: 向使用者回報宣告檔遺失。不要自己重建。
@@ -111,6 +138,8 @@ forbidden: 不要手動建立宣告檔，不要改 .git 內的任務狀態。
 
 === declaration-incomplete ===
 title: 任務宣告還沒填完
+group: check
+when: AI 還沒把任務單的範圍、入口、驗證方式、不做什麼填完，就執行 check 時。
 what: .guardian/current-task.md 以下欄位是空的：
 {{detail}}
 why: 宣告是之後比對「你實際改了什麼」的依據，沒有宣告就無法判斷改動有沒有超出範圍。
@@ -119,6 +148,8 @@ forbidden: 不要填「視情況」「相關檔案」這類模糊內容，不要
 
 === scope-changed-directly ===
 title: 範圍清單被直接修改
+group: check
+when: 範圍在第一次 check 鎖定之後，AI 直接改了任務單裡的範圍清單。
 what: 宣告檔的範圍和已鎖定的範圍不一致：
 {{detail}}
 why: 範圍在第一次 check 時就鎖定了，之後的修改必須附理由並留下紀錄。
@@ -128,6 +159,8 @@ forbidden: 不要直接編輯宣告檔的範圍清單，不要改 .git 內的任
 
 === scope-undeclared-delete ===
 title: 有未宣告的刪除
+group: check
+when: AI 刪除或搬走了沒有事先宣告要刪除的檔案。
 what: 以下檔案被刪除（或改名搬走），但不在宣告的「要刪除」清單：
 {{detail}}
 why: 誤刪檔案是最難發現、損失最大的錯誤，所以每一個刪除都必須事先宣告。
@@ -137,6 +170,8 @@ forbidden: 不要為了過關把檔案內容清空來取代刪除，不要用 `*
 
 === scope-out-of-range ===
 title: 改動超出宣告範圍
+group: check
+when: AI 修改或新增了任務單範圍以外的檔案。
 what: 以下檔案有變更，但不在宣告的範圍內：
 {{detail}}
 why: 只動宣告過的檔案，才能確定這次任務沒有順手改到不相干的東西。
@@ -146,6 +181,8 @@ forbidden: 不要用 `**` 之類的寫法涵蓋整個專案，不要把變更藏
 
 === scope-protected ===
 title: 碰到了保護路徑
+group: check
+when: AI 在任務中動到 guardian 的設定、規則、工具，或 AGENTS.md 裡的流程說明。
 what: 以下內容受保護（skill、guardian 的設定與規則區塊），不允許在任務中修改：
 {{detail}}
 why: 這些檔案決定了 AI 的行為規則與關卡本身，被改掉等於關卡失效。
@@ -155,6 +192,8 @@ forbidden: 不要修改 .guardian/config.json 的 protectedPaths 來解除保護
 
 === static-violation ===
 title: 靜態檢查沒過
+group: check
+when: AI 新增的內容留下 TODO 類標記、備份檔名、衝突標記、機密檔，或打開了不該開的 Fallback 開關。
 what: 以下位置違反靜態規則：
 {{detail}}
 why: 這些是補丁、殭屍碼、技術債或機密外洩的常見痕跡，進了版控就很難清乾淨。
@@ -163,6 +202,8 @@ forbidden: 不要用改寫字樣（例如把 TODO 拆開寫）來躲規則，不
 
 === build-failed ===
 title: 編譯沒過
+group: check
+when: 有設定編譯指令，而 check 執行它失敗時。
 what: 編譯指令失敗（{{command}}），輸出最後幾行：
 {{detail}}
 完整輸出：{{evidence}}
@@ -172,6 +213,8 @@ forbidden: 不要修改 .guardian/config.json 的編譯指令，不要註解掉�
 
 === smoke-failed ===
 title: smoke test 沒過
+group: check
+when: check 執行 smoke test，其中一條失敗時。
 what: 「{{name}}」失敗（{{command}}），輸出最後幾行：
 {{detail}}
 完整輸出：{{evidence}}
@@ -181,6 +224,8 @@ forbidden: 不要修改測試腳本或設定讓它直接回報成功，不要在
 
 === review-blocked ===
 title: AI review 沒過
+group: check
+when: 有設定 AI review，而它指出這次的變更有問題時。
 what: 審查指出以下問題（皆有對應行號）：
 {{detail}}
 why: 補丁式修改與重複邏輯是 regex 抓不到的技術債，由 LLM 針對這次的 diff 審查。
@@ -190,6 +235,8 @@ forbidden: 不要靠反覆重跑碰運氣，不要為了改變 diff 而加入無
 
 === tree-changed ===
 title: 檢查過程中檔案被改動
+group: check
+when: check 執行期間檔案被改動（多半是編譯或測試產生了沒被忽略的檔案）。
 what: check 開始和結束時的工作區內容不同：
 {{detail}}
 why: 戳記代表「通過檢查的那一份內容」；編譯或測試產生了沒被忽略的檔案，或有人在檢查途中改檔，戳記就不成立。
@@ -198,6 +245,8 @@ forbidden: 不要把產物加入版控來過關。
 
 === commit-no-task ===
 title: 沒有進行中的任務，不能 commit
+group: commit
+when: AI 沒有開任務就執行 git commit。
 what: 這個目錄沒有跑過 guardian start。
 why: 沒有任務就沒有宣告與 baseline，無法知道這次 commit 改了什麼。
 next: 執行 guardian start "<任務描述>"（目前未 commit 的改動會算進這個任務，不會遺失），再依流程 check → commit。
@@ -206,6 +255,8 @@ forbidden: 不要使用 git commit --no-verify；finish 會逐筆檢查，繞過
 
 === commit-merge-no-task ===
 title: 這是合併的 commit，要由使用者確認
+group: commit
+when: 沒有任務時，AI 想提交一筆合併的 commit（git pull 或 git merge 之後）。
 what: 目前正在合併（git pull 或 git merge 之後解衝突），而且沒有進行中的任務。
 why: 合併與解衝突由人處理；guardian 無法替這份內容跑關卡，所以要人明確放行。
 next: 如果你是 AI：停手，向使用者回報。
@@ -214,6 +265,8 @@ forbidden: 不要使用 git commit --no-verify，AI 不要自己解衝突或執�
 
 === commit-no-stamp ===
 title: 還沒通過 check，不能 commit
+group: commit
+when: AI 沒有先通過 check 就執行 git commit。
 what: 準備 commit 的內容沒有對應的戳記。
 why: pre-commit 只比對戳記；所有檢查都在 guardian check 裡。
 next: 執行 guardian check，通過後 git add -A 再 git commit。
@@ -221,6 +274,8 @@ forbidden: 不要使用 git commit --no-verify；finish 會逐筆檢查，繞過
 
 === commit-stamp-mismatch ===
 title: 準備 commit 的內容和通過 check 的內容不同
+group: commit
+when: AI 通過 check 之後又改了檔案，沒有重跑 check 就執行 git commit。
 what: 最近一次通過 check 的內容（{{stamped}}）和這次要 commit 的內容（{{staged}}）不一致。
 why: 戳記是「整個工作區」的內容 hash，check 之後只要動過任何一行，或只 commit 其中一部分，就不相符。
 next: 如果只加了一部分檔案：git add -A 後再 commit。
@@ -229,6 +284,8 @@ forbidden: 不要使用 git commit --no-verify，不要分批 commit 來湊 hash
 
 === lab-finish ===
 title: 實驗任務不能直接收尾合併
+group: finish
+when: AI 對實驗任務執行 guardian finish，想直接合併。
 what: 「{{description}}」是實驗任務，它的分支不會被合併。
 why: 實驗沒有經過任何關卡。要進主線的內容必須轉成一般任務，走完整流程。
 next: 先把實驗結果展示給使用者，再依使用者的決定：
@@ -239,6 +296,8 @@ forbidden: 不要用 git merge 或 cherry-pick 把實驗分支的內容帶進主
 
 === finish-approval ===
 title: 併回主線前，要先讓使用者看過結果
+group: finish
+when: AI 執行 finish 時，還沒把結果給你看過並取得你的同意（包含第一次就自己帶上 --approved）。
 what: {{premature}}檢查都通過了，但還沒有使用者同意併回 {{target}} 的紀錄。
 why: 關卡只能確認「沒有違規」，不能確認「做出來的是使用者要的」。合併前對齊，比合併後才發現不對便宜。
 next: 現在停下來，這一輪不要再執行任何指令。
@@ -252,6 +311,8 @@ forbidden: 在收到使用者的回答之前執行 guardian finish --approved。
 
 === audit-not-ready ===
 title: 還不能開始隔離審查
+group: finish
+when: AI 執行 guardian audit，但還沒到可以審查的狀態（例如還有沒提交的修改）。
 what: {{detail}}
 why: 審查結果綁定「被審查的那一份內容」。內容還沒通過 check 並 commit，審查完又會變動，結果馬上失效。
 next: 先完成：guardian check → git add -A && git commit -m "<訊息>"，再執行 guardian audit。
@@ -259,6 +320,8 @@ forbidden: 不要用 git commit --no-verify 跳過 check。
 
 === finish-audit-missing ===
 title: 還沒有對得上的隔離審查結果
+group: finish
+when: AI 執行 finish，但還沒有換人審查，或審查之後內容又變了。
 what: {{detail}}
 why: finish 前要由沒有參與開發的審查者檢查 smoke test、Fallback、重複變數、雙來源與文件是否過時。這些問題寫的人自己最不容易看到。
 next: 執行 guardian audit，照它印出的步驟開一個隔離的審查者。審查者完成後再執行 guardian finish。
@@ -266,6 +329,8 @@ forbidden: 不要自己建立或填寫 .guardian/audit-result.md，也不要把�
 
 === finish-audit-incomplete ===
 title: 隔離審查的結果沒有填完
+group: finish
+when: 審查結果裡有項目沒寫結論或證據。
 what: 以下項目缺少結論或證據（結論只能是：通過、有問題、無法判斷）：
 {{detail}}
 why: 每一項都要表態並附證據，否則無從分辨是檢查過了還是跳過了。
@@ -276,6 +341,8 @@ forbidden: 不要自己替審查者填上結論；不要叫審查者執行 guard
 
 === finish-audit-findings ===
 title: 隔離審查發現需要使用者決定的項目
+group: finish
+when: 審查者在某些項目寫了「有問題」或「無法判斷」。
 what: {{premature}}以下項目的結論是「有問題」或「無法判斷」：
 {{detail}}
 why: guardian 不判斷審查內容的對錯，這些要由使用者決定：現在修，還是接受並記錄。
@@ -288,6 +355,8 @@ forbidden: 在收到使用者的回答之前執行 guardian finish --approved；
 
 === finish-dirty ===
 title: 工作目錄不乾淨，不能收尾
+group: finish
+when: AI 執行 finish 時，還有沒提交的修改。
 what: 還有未 commit 的變更：
 {{detail}}
 why: finish 只交接已經通過 check 並 commit 的內容。
@@ -296,6 +365,8 @@ forbidden: 不要用 git stash、git checkout -- 或 git clean 把變更藏起�
 
 === finish-unstamped ===
 title: 有 commit 沒有對應的戳記
+group: finish
+when: 任務分支上有沒通過 check 的 commit（例如用 --no-verify 繞過）。
 what: 任務分支上以下 commit 沒有通過 check 的紀錄（可能是用 --no-verify 提交的）：
 {{detail}}
 why: 每一筆 commit 都必須是通過 check 的內容，繞過 hook 的 commit 不能交接。
@@ -304,6 +375,8 @@ forbidden: 不要用 git reset、git rebase、git commit --amend 改寫歷史來
 
 === finish-needs-recheck ===
 title: 併入上游後還沒重跑 check
+group: finish
+when: 併入遠端的新變更之後，AI 沒有重跑 check 就執行 finish。
 what: 目前的內容（併入上游之後）沒有通過 check 的紀錄。
 why: 併入上游會改變內容，原本的戳記就失效了，合併後的結果必須重新檢查。
 next: 執行 guardian check，通過後再執行 guardian finish。check 後如果有修改，先 git add -A && git commit。
@@ -311,6 +384,8 @@ forbidden: 不要用 git reset 把合併退掉來閃過檢查。
 
 === finish-summary-missing ===
 title: 完成摘要還沒填
+group: finish
+when: AI 執行 audit 或 finish 時，任務單的「完成摘要」還沒填。
 what: .guardian/current-task.md 的「完成摘要」以下欄位是空的：
 {{detail}}
 why: 任務日誌的事實部分由 guardian 填，但「做了什麼、為什麼、遺留問題、專案文件要不要更新」只有你知道，下一個接手的人要靠它。
@@ -320,6 +395,8 @@ forbidden: 不要寫空泛內容（例如「完成任務」）。
 
 === finish-upstream-ask ===
 title: 上游有新的變更，需要使用者決定是否併入
+group: finish
+when: 收尾時發現遠端的目標分支多了新的 commit。
 what: 目標分支 {{target}} 的上游 {{upstream}} 多了 {{behind}} 筆 commit。
 why: 基於舊版的任務不一定該被拉到最新，這要由使用者決定。
 next: 問使用者「要不要併入上游最新變更？」，再依回答重跑：
@@ -329,6 +406,8 @@ forbidden: 不要自己決定，不要自己執行 git pull、git merge 或 git 
 
 === finish-conflict ===
 title: 合併衝突，停手交給人
+group: finish
+when: 收尾合併時發生衝突。
 what: {{action}} 時發生衝突，合併已取消，工作目錄已回到合併前的狀態。衝突檔案：
 {{detail}}
 雙方改動詳見 .guardian/report.md。
@@ -338,6 +417,8 @@ forbidden: 不要自己解衝突，不要用 git merge -X ours/theirs、git chec
 
 === finish-target-busy ===
 title: 目標分支所在的目錄無法合併，停手交給人
+group: finish
+when: 收尾時，目標分支正取出在另一個目錄，而且那裡無法合併。
 what: 目標分支 {{target}} 目前取出在 {{path}}，git 拒絕在那裡合併：
 {{detail}}
 why: 那個目錄有還沒提交的修改會被合併蓋掉。那是別人（或另一個任務）進行中的工作，不能動。
@@ -346,6 +427,8 @@ forbidden: 不要到那個目錄去 stash、還原或提交任何東西，不要
 
 === worktree-usage ===
 title: guardian worktree 用法不正確
+group: any
+when: 執行 guardian worktree 時參數不對。
 what: {{detail}}
 why: worktree 只由 guardian 建立與移除（放在專案目錄外並上鎖），才不會被誤刪。
 next: 這組指令由使用者執行：
@@ -354,6 +437,8 @@ forbidden: 不要直接使用 git worktree 指令。
 
 === worktree-busy ===
 title: 這個 worktree 還有東西，不能直接移除
+group: any
+when: 要移除的 worktree 裡還有進行中的任務或沒提交的修改時。
 what: worktree「{{name}}」：
 {{detail}}
 why: 移除會讓還沒交接的工作消失。
@@ -363,6 +448,8 @@ forbidden: 不要用 git worktree remove 或直接刪除資料夾。
 
 === finish-diverged ===
 title: 本機與遠端分歧，停手交給人
+group: finish
+when: 收尾時，目標分支和遠端各有對方沒有的 commit。
 what: 目標分支 {{target}} 和上游 {{upstream}} 已分歧：本機多 {{ahead}} 筆、遠端多 {{behind}} 筆。
 why: 有人直接改過本機的目標分支，要怎麼整併必須由人決定。
 next: 停手，向使用者回報。任務分支 {{branch}} 的內容都還在，不會遺失。轉告建議的做法：
@@ -374,6 +461,8 @@ forbidden: 不要自己執行 git pull、git rebase、git reset、git push。
 
 === sync-not-allowed ===
 title: 現在不能做同步 commit
+group: any
+when: 在不適用的情況下執行 guardian sync 時（不是 SVN 專案，或任務還在進行中）。
 what: {{detail}}
 why: 同步 commit 是把使用者 svn update 後的變更記成一筆紀錄，只能在沒有進行中任務的主線上做。
 next: {{next}}
@@ -381,6 +470,8 @@ forbidden: 不要自己執行 svn update。
 
 === smoke-usage ===
 title: guardian smoke 用法不正確
+group: check
+when: AI 用 guardian smoke 新增或移除 smoke test，但參數不對、名稱重複，或想動你寫在設定檔裡的那幾條。
 what: {{detail}}
 why: smoke test 是 check 會親自執行的指令，用來確認做出來的東西真的能動。清單由你隨任務維護。
 next: guardian smoke（列出全部）
@@ -390,6 +481,8 @@ forbidden: 不要加一條永遠會過的指令來充數（例如只印一行字
 
 === smoke-add-failed ===
 title: 這條 smoke test 現在就跑不過，沒有收進清單
+group: check
+when: AI 新增一條 smoke test，但那條指令當場就執行失敗。
 what: 「{{name}}」的指令 {{command}} 執行失敗：
 {{detail}}
 完整輸出：{{evidence}}

@@ -33,7 +33,7 @@ button{cursor:pointer}
 .btn:hover{background:var(--sunken)}
 .btn.primary{border-color:var(--blue-solid);background:var(--blue-solid);color:var(--on-blue);font-weight:600}
 .btn.primary:hover{background:var(--blue-solid-hover)}
-.btn:disabled{cursor:not-allowed;opacity:.55}
+.btn:disabled{cursor:not-allowed;opacity:.45;border-style:dashed}
 .btn.link{border:0;background:none;padding:0;color:var(--blue-strong);text-decoration:underline;min-height:44px}
 .field{min-height:44px;padding:0 12px;border:1px solid var(--line-strong);border-radius:var(--r-control);background:var(--surface);min-width:0}
 .field.mono{font-size:14px}
@@ -118,13 +118,19 @@ button{cursor:pointer}
 .bar-text strong{font-weight:600}
 .bar-text span{font-size:13px;color:var(--on-navy-2)}
 .bar .btn{background:transparent;color:var(--on-navy);border-color:var(--on-navy-2)}
-.bar .btn.primary{background:var(--surface);color:var(--ink);border-color:var(--surface)}
+.bar .btn.primary{background:var(--blue-solid);color:var(--on-blue);border-color:var(--on-navy)}
+.bar .btn.primary:hover{background:var(--blue-solid-hover)}
+.bar.dirty{outline:3px solid var(--warn);outline-offset:2px}
+.bar-text .code-show{font-size:24px;font-weight:700;letter-spacing:.2em;margin-left:8px;padding:2px 12px;border-radius:var(--r-control);background:var(--paper);color:var(--ink);border:2px solid var(--on-navy)}
 .bar .field{background:var(--surface);color:var(--ink);width:150px;letter-spacing:.15em}
 
 /* Playbook 與提示詞 */
 .split{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
 .list{flex:1 1 300px;min-width:0;padding:16px;gap:4px;max-height:78vh;overflow:auto}
+/* 清單是有高度上限的直向排列：項目不能被壓扁，否則兩行的標題會疊在一起 */
+.list>*{flex-shrink:0}
 .list h2{font-size:13px;color:var(--ink-2);margin:12px 8px 4px}
+.list h3{font-size:12px;font-weight:600;color:var(--ink-2);margin:10px 8px 2px;padding-top:8px;border-top:1px solid var(--line)}
 .item{min-height:52px;text-align:left;padding:8px 12px;border-radius:var(--r-control);border:2px solid transparent;background:var(--surface);display:flex;align-items:center;gap:10px;width:100%}
 .item:hover{background:var(--sunken)}
 .item[aria-pressed="true"]{border-color:var(--blue-solid);background:var(--blue-tint)}
