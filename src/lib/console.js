@@ -6,6 +6,7 @@
  */
 
 const smokeList = require('./smoke');
+const overview = require('./overview');
 const fs = require('fs');
 const path = require('path');
 const git = require('./git');
@@ -133,12 +134,14 @@ function writeBlocker(repo, config) {
   return null;
 }
 
-function settingsOf(config) {
+function settingsOf(repo, config) {
   const locked = lockedPaths(config);
   return {
     editLock: Boolean(config.editLock && config.editLock.enabled),
     exploreMinFiles: config.explore.minFiles,
     onboardMinFiles: config.onboard.minFiles,
+    overviewEvery: overview.every(config),
+    overviewCount: overview.read(repo).tasks.length,
     smoke: (config.smoke || []).filter(s => s.level !== 'manual').map(s => ({ name: s.name || '', command: s.command || '' })),
     smokeManual: (config.smoke || []).filter(s => s.level === 'manual').map(s => s.name || s.command || ''),
     protectedPaths: config.protectedPaths.map(p => ({ path: p, locked: locked.includes(p) })),
@@ -167,7 +170,7 @@ function readState(repo) {
     tips: guide.setupTips(repo, config),
     ownFiles: guide.ownFileCount(repo, config),
     hasReport: fs.existsSync(repo.reportPath),
-    settings: settingsOf(config),
+    settings: settingsOf(repo, config),
     writeBlocker: writeBlocker(repo, config),
   };
 }
@@ -282,6 +285,7 @@ function saveSettings(repo, patch) {
     raw.editLock = { ...(raw.editLock || {}), enabled: patch.editLock };
   }
   if (patch.exploreMinFiles !== undefined) raw.explore = { ...(raw.explore || {}), minFiles: wholeNumber(patch.exploreMinFiles, '子代理探索的門檻') };
+  if (patch.overviewEvery !== undefined) raw.overview = { ...(raw.overview || {}), everyTasks: wholeNumber(patch.overviewEvery, '全局檢視的間隔') };
   if (patch.onboardMinFiles !== undefined) raw.onboard = { ...(raw.onboard || {}), minFiles: wholeNumber(patch.onboardMinFiles, '既有專案的門檻') };
   if (patch.smoke !== undefined) {
     if (!Array.isArray(patch.smoke)) throw new Refused('smoke test 的格式不對。');

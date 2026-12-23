@@ -194,6 +194,18 @@ guardian restore protected  # 還原被改動的 guardian 規則區塊、設定�
 - 做法指引：複製 `templates/playbooks/` 裡要改的那份到專案的 `.guardian/playbooks/`。隔離審查的六個檢查項代號（`smoke`、`fallback` 等）請保留。
 - 靜態規則：在專案的 `.guardian/checks/` 放 `*.js`，介面見 `src/gates/static.js` 開頭的說明。
 
+## 全局檢視的提醒
+
+功能是一個一個加上去的，每次只看當下那一塊，很少有人回頭整體看過該不該整合。每收尾 15 個正式任務（實驗不算），下一次開任務前 guardian 會先擋一次，要 AI 問你要不要整體看一次。提問會帶著原因、這段期間做了哪些功能，以及被反覆修改的檔案。
+
+你有三種回答：
+
+- 現在看：AI 照 `guardian playbook overview` 檢視五個方向（功能重疊、新舊不一致、殘留、架構跟不上、文件過時），只列清單給你挑，不會直接改。你挑的每一項各開一個任務。
+- 這次先跳過：重新開始計數。
+- 先做完手上這個：下一次開任務時再問。
+
+間隔在控制台的「設定」調整，或改 `.guardian/config.json` 的 `overview.everyTasks`；填 0 停用。計數存在這份工作目錄裡，換一台電腦會從零算起。
+
 ## 編輯鎖（預設開啟）
 
 沒有進行中的任務時，進版控的檔案會被設成唯讀，AI 的寫入會直接失敗；`guardian start` 解鎖，`guardian finish` 之後再鎖上。

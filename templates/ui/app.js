@@ -96,6 +96,7 @@ const PLAYBOOK_INFO = {
   'arch-map': ['架構圖', '專案起步時，或架構有變動時。', '決定架構圖畫什麼、多詳細。'],
   lab: ['實驗', 'AI 開實驗試做時。', '決定實驗時哪些東西寫在正式位置、哪些放實驗資料夾。'],
   'project-doc': ['專案脈絡文件', '要填寫或更新專案脈絡文件時。', '決定文件記什麼、不記什麼。'],
+  overview: ['全局檢視', '累積做完一定數量的功能、你同意整體看一次時。', '決定 AI 回頭檢視時看哪些方向、清單怎麼寫。'],
   audit: ['隔離審查', '換人審查時，交給審查者讀。', '決定審查者要檢查哪些事。'],
 };
 
@@ -326,18 +327,18 @@ function saveBar(s, { dirtyText, cleanText, saveLabel, onSave, onDiscard, dirty 
 /* ---------- 設定 ---------- */
 
 function draftFrom(settings) {
-  return { editLock: settings.editLock, exploreMinFiles: String(settings.exploreMinFiles), onboardMinFiles: String(settings.onboardMinFiles),
+  return { editLock: settings.editLock, exploreMinFiles: String(settings.exploreMinFiles), onboardMinFiles: String(settings.onboardMinFiles), overviewEvery: String(settings.overviewEvery),
     smoke: settings.smoke.map(x => ({ ...x })), extraPaths: settings.protectedPaths.filter(p => !p.locked).map(p => p.path), newPath: '' };
 }
 
 function settingsPatch(d) {
-  return { editLock: d.editLock, exploreMinFiles: Number(d.exploreMinFiles), onboardMinFiles: Number(d.onboardMinFiles),
+  return { editLock: d.editLock, exploreMinFiles: Number(d.exploreMinFiles), onboardMinFiles: Number(d.onboardMinFiles), overviewEvery: Number(d.overviewEvery),
     smoke: d.smoke.map(x => ({ name: x.name.trim(), command: x.command.trim() })), protectedPaths: d.extraPaths };
 }
 
 async function saveSettings() {
   const d = ui.draft;
-  if (!/^\d+$/.test(d.exploreMinFiles.trim()) || !/^\d+$/.test(d.onboardMinFiles.trim())) return toast('檔案數要填 0 以上的整數。', true);
+  if (![d.exploreMinFiles, d.onboardMinFiles, d.overviewEvery].every(v => /^\d+$/.test(v.trim()))) return toast('數字欄位要填 0 以上的整數。', true);
   try {
     await api('PUT', 'settings', settingsPatch(d));
     ui.draft = null;
@@ -385,6 +386,11 @@ function renderSettings(s) {
         h('label', { class: 'setting-text', for: 'onboard' }, h('strong', null, '多少檔案以上，算是既有專案'),
           h('span', { class: 'muted' }, '只在專案脈絡文件還是空白時有用。既有專案由 AI 先讀程式再請你糾正；新專案由 AI 先問你想做什麼。填 0 一律當新專案。')),
         h('div', { class: 'row' }, h('input', { id: 'onboard', class: 'field num', inputmode: 'numeric', value: d.onboardMinFiles, oninput: set(v => { d.onboardMinFiles = v; }) }), h('span', { class: 'muted' }, '個檔案'))),
+      h('div', { class: 'setting' },
+        h('label', { class: 'setting-text', for: 'overview' }, h('strong', null, '每做完幾個功能，提醒整體看一次'),
+          h('span', { class: 'muted' }, '功能是一個一個加上去的，每次只看當下那一塊。做到這個數量後，下一次開任務前 AI 會先問你：要不要整體看一次有沒有該整合、該清掉的地方。它只會列清單給你挑，不會直接改。填 0 停用。'),
+          h('span', { class: 'muted small' }, `上次檢視之後已經做完 ${s.settings.overviewCount} 個。`)),
+        h('div', { class: 'row' }, h('input', { id: 'overview', class: 'field num', inputmode: 'numeric', value: d.overviewEvery, oninput: set(v => { d.overviewEvery = v; }) }), h('span', { class: 'muted' }, '個功能'))),
       h('div', { class: 'setting' },
         h('div', { class: 'setting-text' }, h('strong', null, '你用的 AI 工具'),
           h('span', { class: 'muted' }, '流程說明會寫進每個工具各自會讀的位置。要加選，在終端機重新執行 guardian install。')),

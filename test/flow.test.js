@@ -1667,3 +1667,53 @@ test('smoke：AI 自己新增與移除，check 會執行；沒有時只提醒不
   assert.equal(guardian(dir, 'smoke', 'remove', '檔案還在').code, 0);
   assert.deepEqual(JSON.parse(read(dir, '.guardian/smoke.json')), []);
 });
+
+test('全局檢視：收尾的正式任務累積到設定的數量，開下一個任務前先要 AI 帶著原因問使用者', () => {
+  const dir = installedRepo();
+  setConfig(dir, c => { c.overview = { everyTasks: 3 }; });
+  const doTask = (name, value, ...extra) => {
+    const started = guardian(dir, 'start', name, ...extra);
+    assert.equal(started.code, 0, started.all);
+    fillDeclaration(dir, { modify: ['src/a.c'] });
+    write(dir, 'src/a.c', `int a(void) { return ${value}; }\n`);
+    assert.equal(guardian(dir, 'check').code, 0);
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', name);
+    fillSummary(dir);
+    assert.equal(guardian(dir, 'finish').code, 0);
+  };
+  doTask('加上暫停', 11);
+  doTask('加上最高分', 12);
+  // 實驗不算一個功能
+  assert.equal(guardian(dir, 'start', '--lab', '試試看').code, 0);
+  assert.equal(guardian(dir, 'finish', '--discard').code, 0);
+  doTask('加上音效', 13);
+
+  // 第四個任務被擋下：帶著原因、這段期間做了什麼、被反覆修改的檔案、三種回答
+  const asked = guardian(dir, 'start', '加上排行榜');
+  assert.notEqual(asked.code, 0);
+  assert.match(asked.all, /已經連續做了 3 個功能/);
+  assert.match(asked.all, /加上暫停[\s\S]*加上最高分[\s\S]*加上音效/);
+  assert.doesNotMatch(asked.all, /試試看/);
+  assert.match(asked.all, /src\/a\.c（3 個任務都改到）/);
+  assert.match(asked.all, /單看任何一個任務都看不出來/);
+  assert.match(asked.all, /--overview=done[\s\S]*--overview=skip[\s\S]*--overview=later/);
+  assert.equal(git(dir, 'branch', '--show-current').out, 'main', '擋下時不可建立任務分支');
+  assert.match(guardian(dir, 'playbook', 'overview').all, /這一輪只看、不改/);
+  // 實驗不受影響
+  assert.equal(guardian(dir, 'start', '--lab', '再試').code, 0);
+  assert.equal(guardian(dir, 'finish', '--discard').code, 0);
+  assert.notEqual(guardian(dir, 'start', '加上排行榜', '--overview=maybe').code, 0);
+
+  // later 只放行這一次，下一次還會問；skip 之後重新計數
+  doTask('加上排行榜', 14, '--overview=later');
+  assert.match(read(dir, '.guardian/logs/' + require('node:fs').readdirSync(require('node:path').join(dir, '.guardian/logs')).sort().pop()), /下一次開任務時再問全局檢視/);
+  assert.match(guardian(dir, 'start', '加上設定頁').all, /已經連續做了 4 個功能/);
+  doTask('加上設定頁', 15, '--overview=skip');
+  doTask('加上說明', 16);
+
+  // 設成 0 就不提醒
+  setConfig(dir, c => { c.overview = { everyTasks: 0 }; });
+  doTask('再一個', 17);
+  doTask('又一個', 18);
+});

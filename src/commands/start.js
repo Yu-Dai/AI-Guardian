@@ -23,6 +23,7 @@ const lab = require('../lib/lab');
 const { writeText, writeJson, readJson, nowIso } = require('../lib/util');
 const { matchesAny } = require('../lib/match');
 const { display } = require('../lib/invoke');
+const overview = require('../lib/overview');
 const { projectDocState, alignSkipped, recordAlignSkipped, STATE_UNFILLED } = require('../lib/projectdoc');
 const guide = require('../lib/guide');
 const docs = require('../lib/docs');
@@ -38,7 +39,7 @@ const SHORT_SHA_LENGTH = 10;
 const ALIGN_SKIP = 'skip';
 const USAGE = [
   '用法：',
-  '  guardian start "<任務描述>" [--base=latest|current] [--align=skip]',
+  '  guardian start "<任務描述>" [--base=latest|current] [--align=skip] [--overview=done|skip|later]',
   '  guardian start --lab "<實驗描述>"',
   '  guardian start "<任務描述>" --from-lab[=<實驗名稱>] [要帶過來的路徑...]',
 ].join('\n');
@@ -139,6 +140,32 @@ function resolveAlign(repo, config, request) {
   return { at: nowIso(), topic: 'align', note: `${config.projectDoc} 還是空白模板，使用者表示不需要對齊、直接開工` };
 }
 
+const OVERVIEW_NOTES = {
+  done: '已做過全局檢視（guardian playbook overview），重新開始計數',
+  skip: '使用者表示這次不做全局檢視，重新開始計數',
+  later: '使用者表示先做完這個任務，下一次開任務時再問全局檢視',
+};
+
+/**
+ * 收尾的正式任務累積到設定的數量時，開下一個任務前先擋一次，要 AI 帶著原因去問使用者要不要做全局檢視。
+ * 三種回答都走得下去：done 與 skip 重新計數，later 只放行這一次。
+ * @returns {object|null} 這次記下的決定
+ */
+function resolveOverview(repo, config, request) {
+  if (request.isLab) return null;
+  const pending = overview.due(repo, config);
+  if (!pending) return null;
+  if (!request.overview) {
+    throw new Blocked('start-overview-due', {
+      count: pending.count, description: request.description,
+      tasks: pending.tasks.map(t => `  - ${t}`).join('\n'),
+      hot: pending.hot.length ? `其中被反覆修改的檔案：\n${pending.hot.map(h => `  - ${h}`).join('\n')}` : '',
+    });
+  }
+  if (request.overview !== 'later') overview.reset(repo);
+  return { at: nowIso(), topic: 'overview', note: OVERVIEW_NOTES[request.overview] };
+}
+
 function changeList(changes) {
   return [
     ...changes.modified.map(f => `修改 ${f}`),
@@ -182,6 +209,9 @@ function parseRequest(flags, positional) {
   if (flags.base !== undefined && !BASE_CHOICES.includes(flags.base)) {
     throw new Error(`--base 必須是 ${BASE_CHOICES.join(' 或 ')}`);
   }
+  if (flags.overview !== undefined && !Object.keys(OVERVIEW_NOTES).includes(flags.overview)) {
+    throw new Error(`--overview 只接受 ${Object.keys(OVERVIEW_NOTES).join('、')}。\n${USAGE}`);
+  }
   const fromLab = flags['from-lab'];
   if (flags.lab && fromLab !== undefined) throw new Error(`--lab 與 --from-lab 不能同時使用。\n${USAGE}`);
   // 轉正時第一個參數是描述，其餘是要帶過來的路徑；其他情況所有參數合起來都是描述
@@ -194,6 +224,7 @@ function parseRequest(flags, positional) {
     paths: fromLab !== undefined ? positional.slice(1) : [],
     base: flags.base,
     align: flags.align,
+    overview: flags.overview,
   };
 }
 
@@ -207,6 +238,7 @@ function runStart(cwd, { flags, positional }) {
   const repo = requireRepo(cwd);
   const config = loadConfig(repo);
   const alignDecision = resolveAlign(repo, config, request);
+  const overviewDecision = resolveOverview(repo, config, request);
 
   // 轉正：先決定來源與要帶的檔案（還沒動任何東西，出錯可以直接停）
   let seed = null;
@@ -289,6 +321,7 @@ function runStart(cwd, { flags, positional }) {
     checks: [],
   };
   if (alignDecision) task.decisions.push(alignDecision);
+  if (overviewDecision) task.decisions.push(overviewDecision);
   worktrees.touch(repo);
 
   if (request.isLab) {

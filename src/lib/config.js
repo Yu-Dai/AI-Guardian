@@ -67,6 +67,8 @@ const DEFAULTS = {
   // 專案脈絡文件空白時怎麼起步：專案自己的檔案達到 minFiles 個就當成既有專案（playbook onboard：先調查再提問），
   // 否則當成新專案（playbook align：先問使用者想做什麼）
   onboard: { minFiles: 5 },
+  // 每收尾這麼多個正式任務，下一次開任務時先要 AI 問使用者：要不要整體看一次有沒有該整合的地方。設成 0 停用
+  overview: { everyTasks: 15 },
   maxConsecutiveFailures: 3,
 };
 

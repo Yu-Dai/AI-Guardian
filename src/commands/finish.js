@@ -14,6 +14,7 @@ const { parseDeclaration, SCOPE_KINDS, SCOPE_LABELS } = require('../lib/declarat
 const { writeConflictReport, changeLines } = require('../lib/report');
 const { takeSnapshot } = require('../lib/snapshot');
 const lab = require('../lib/lab');
+const overview = require('../lib/overview');
 const review = require('../lib/audit');
 const { writeText, nowIso, toPosix, removeIfExists } = require('../lib/util');
 
@@ -425,6 +426,11 @@ function runFinish(cwd, { flags }) {
   }
 
   const logFile = commitLog(landed, config, task, parsed, outcome, audited);
+  const done = git.diffTrees(repo, task.baseCommit, taskHead);
+  overview.record(repo, config, {
+    id: task.id, description: task.description,
+    files: [...done.added, ...done.modified, ...done.deleted, ...done.renamed.flatMap(r => [r.from, r.to])],
+  });
   const merged = Boolean(task.returnTo) && config.finish.mode === FINISH_MERGE;
   const todo = config.vcs === 'svn' ? svnTodo(landed, task) : null;
   const snap = takeSnapshot(repo, { label: `finish ${task.id}`, force: true });
