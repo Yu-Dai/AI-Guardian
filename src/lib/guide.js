@@ -49,10 +49,15 @@ function setupTips(repo, config) {
  * 專案長大之後，探索程式碼會吃掉主對話大量的 context。達到門檻時建議交給 subagent，只把結論帶回來。
  * @returns {string[]} 不需要時回傳空陣列
  */
-/** 專案自己的檔案：不算工具複本、設定、IDE 的 skill 目錄，也不算 guardian 建立的文件。 */
+/**
+ * 專案自己的檔案：不算工具複本、設定，也不算 guardian 建立的文件。
+ * 根目錄下以「.」開頭的資料夾（.claude/、.kilocode/、.agents/ 等）是各種工具放設定與 skill 的地方，一律不算：
+ * 不然只是把 skill 裝進幾個 IDE 的資料夾，空專案就會被當成有幾百個檔案的既有專案。
+ */
 function ownFiles(repo, config) {
-  const skip = ['.guardian/', ...config.protectedPaths, 'AGENTS.md', 'CLAUDE.md', '.gitignore', config.projectDoc, config.archMap].filter(Boolean);
-  return git.git(['ls-files', '-z'], { cwd: repo.root }).split('\0').filter(f => f && !matchesAny(f, skip));
+  const skip = [...config.protectedPaths, 'AGENTS.md', 'CLAUDE.md', '.gitignore', config.projectDoc, config.archMap].filter(Boolean);
+  return git.git(['ls-files', '-z'], { cwd: repo.root }).split('\0')
+    .filter(f => f && !(f.startsWith('.') && f.includes('/')) && !matchesAny(f, skip));
 }
 
 /**

@@ -1844,3 +1844,14 @@ test('對齊：專案已經有收尾過的任務時，拉下專案的人不會�
   fs.rmSync(path.join(dir, '.git/guardian/align.json'));
   assert.equal(guardian(dir, 'start', '第二個').code, 0);
 });
+
+test('判斷新專案或既有專案：各 IDE 資料夾裡的 skill 不算專案的檔案', () => {
+  const files = {};
+  for (const dir of ['.claude/skills/x', '.agents/skills/x', '.cursor/skills/x']) {
+    for (let i = 0; i < 30; i += 1) files[`${dir}/f${i}.js`] = '// skill\n';
+  }
+  const dir = installedRepo(files, { align: true });
+  const blocked = guardian(dir, 'start', '第一個功能');
+  assert.match(blocked.all, /playbook align/);
+  assert.doesNotMatch(blocked.all, /playbook onboard|個檔案，是既有專案/);
+});
