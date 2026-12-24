@@ -68,14 +68,18 @@
 
 ### 使用者問到 guardian 本身的事
 
-使用者問怎麼送出（上 Code、該上哪些檔案）、怎麼解除安裝或移除 guardian、guardian 是不是壞了或卡住了：先執行對應的指令，依它的輸出回答與操作，不要憑印象。
+下面這些情況，先執行對應的指令，依它的輸出回答與操作。不要憑印象，也不要自己用 git 指令去查。
 
-- 送出：`guardian help push`　解除安裝：`guardian help uninstall`　壞了或卡住：`guardian help doctor`　不確定：`guardian help`
+- 使用者提到要送出（push、上 Code、該上哪些檔案、送出前幫忙檢查、同事拉下來會不會有問題）：`guardian help push`
+- 使用者想解除安裝、移除 guardian 或其中一部分：`guardian help uninstall`
+- guardian 怪怪的、卡住了、指令出錯：`guardian help doctor`
+- 不確定是哪一種：`guardian help`
+
 - guardian 的指令本身執行失敗（找不到 `.guardian/tool/` 裡的檔案、印出一長串 Node 的錯誤）：代表 guardian 沒有上完整。告訴使用者這件事，然後照一般方式繼續開發；不要自己修 `.guardian/` 裡的檔案。
 
 ### 約定
 
-- 送出與更新（`git push`、`git pull`、`svn commit`、`svn update`）由使用者執行。
+- 送出與更新（`git push`、`git pull`、`svn commit`、`svn update`）由使用者執行。使用者提到要送出時，先執行 `guardian help push` 再回答。
 - 合併衝突交給使用者處理。
 - `guardian bypass`、`guardian trust`、`guardian worktree`、`guardian install`、`guardian ui`（給使用者看流程、調整設定的控制台）由使用者執行。
 - `.guardian/tool/` 是工具本體，不要修改。

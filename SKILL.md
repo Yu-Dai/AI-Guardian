@@ -32,7 +32,7 @@ AI 改程式常見的問題：改到沒被要求的檔案、沒驗證就回報�
 4. 每個指令的輸出都會告訴你下一步；被擋下時照訊息的「下一步」做。不確定現在在哪一步：`node .guardian/tool/bin/guardian.js status`
 5. 使用者要求升級 guardian 時，才照下面「安裝指令」再執行一次（可省略 `--ides`）。
 6. 使用者問到 guardian 本身的事時，先執行對應的指令，依它的輸出回答與操作，不要憑印象：
-   - 想把專案送出、問該上哪些檔案：`node .guardian/tool/bin/guardian.js help push`
+   - 提到要送出（push、上 Code、該上哪些檔案、送出前幫忙檢查、同事拉下來會不會有問題）：`node .guardian/tool/bin/guardian.js help push`
    - 想解除安裝、移除 guardian、只留部分檔案：`node .guardian/tool/bin/guardian.js help uninstall`
    - guardian 怪怪的、卡住了、指令出錯：`node .guardian/tool/bin/guardian.js help doctor`
 7. guardian 的指令本身執行失敗（找不到 `.guardian/tool/` 裡的檔案、印出一長串 Node 的錯誤）時，代表 guardian 沒有上完整：告訴使用者，然後照一般方式繼續開發，不要自己修 `.guardian/` 裡的檔案。使用者想修好它，就照「安裝指令」重新安裝一次。

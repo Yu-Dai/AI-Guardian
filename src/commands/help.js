@@ -18,7 +18,7 @@ const { verifyManifest } = require('../lib/protect');
 const { LAUNCHER_FILES } = require('../lib/console');
 const { readJson } = require('../lib/util');
 const uninstall = require('../lib/uninstall');
-const { describe } = require('./uninstall');
+const { describe, markShown } = require('./uninstall');
 
 const TOPICS = {
   push: '使用者想把專案送出（上 Code、push、commit 到 SVN），或問該上哪些檔案',
@@ -84,7 +84,8 @@ function helpPush(repo, config) {
   else if (upstream) out(ahead ? `  分支 ${branch} 有 ${ahead} 筆 commit 還沒送到 ${upstream}。` : `  分支 ${branch} 沒有還沒送出的 commit。`);
   else out(`  分支 ${branch || '（不明）'} 還沒有對應的遠端分支。`);
   out('■ 下一步');
-  out(problems.length ? '  把上面「要處理」的項目告訴使用者，處理完再送出。' : `  告訴使用者可以送出了：${config.vcs === 'svn' ? 'svn commit' : 'git push'}。`);
+  out('  用白話回答使用者，三件事都要講到：不用挑檔案、整個送出就好；這個專案現在的狀況（上面那一段）；');
+  out(problems.length ? '  以及「要處理」的每一項和處理方式。處理完再送出。' : `  以及現在可以送出了，由他執行 ${config.vcs === 'svn' ? 'svn commit' : 'git push'}。`);
   out('■ 不要做');
   out('  送出由使用者執行，你不要自己 push。不要為了送出而把 .guardian/ 加進 .gitignore 或刪掉其中的檔案。');
   return 0;
@@ -92,17 +93,20 @@ function helpPush(repo, config) {
 
 function helpUninstall(repo, config) {
   const todo = uninstall.plan(repo, config);
+  // 這裡列出的清單就是預設會執行的那一份：使用者看過並同意後，不用再看第二次
+  if (!todo.blocker) markShown(repo, false);
   out('[guardian] 解除安裝');
   out('■ 會發生什麼');
   out(describe(todo).split('\n').map(l => `  ${l}`).join('\n'));
   out('■ 使用者想要的可能是');
   out('  移除 guardian、保留專案脈絡文件與架構圖：這是預設，照下一步做。');
-  out('  連專案脈絡文件與架構圖也移除：下一步的指令加上 --all。');
+  out('  連專案脈絡文件與架構圖也移除：只有使用者明確這樣說才做。執行 guardian uninstall --all，它會另外列一份清單給使用者確認。');
   out('  只是暫時不想被擋：不用解除安裝。編輯鎖可以在控制台的「設定」關掉。');
   out('■ 下一步');
   if (todo.blocker) out(`  現在還不能解除安裝：${todo.blocker}`);
-  out('  先把上面「會發生什麼」給使用者看，問他要哪一種。使用者確認之後有兩種做法：');
-  out('    你來執行：guardian uninstall（第一次只會列出清單；使用者同意後再執行 guardian uninstall --approved）');
+  out('  把上面「會發生什麼」的清單完整列給使用者看（每一項都要，不要省略），問他：「確定要解除安裝嗎？」');
+  out('  使用者確認之後有兩種做法：');
+  out('    你來執行：guardian uninstall --approved（使用者想保留的東西不要加 --all）');
   out('    使用者自己來：打開控制台（專案根目錄的 guardian-ui.bat 或 guardian-ui.sh），到「設定」頁最下面。');
   out('■ 不要做');
   out('  不要自己手動刪 .guardian/ 或 git hook：會留下唯讀的檔案與失效的設定。不要沒問過使用者就執行。');

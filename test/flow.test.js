@@ -1784,6 +1784,14 @@ test('uninstall：先給使用者看清單，同意後才移除；保留使用�
   assert.match(first.all, /\.guardian\/[\s\S]*會保留[\s\S]*PROJECT\.md/);
   assert.ok(exists(dir, '.guardian/config.json'));
 
+  // 看過的是「保留文件」的清單，不能拿來執行「全部移除」
+  const swapped = guardian(dir, 'uninstall', '--all', '--approved');
+  assert.notEqual(swapped.code, 0);
+  assert.match(swapped.all, /和這次要執行的不一樣/);
+  assert.ok(exists(dir, 'PROJECT.md'));
+  // help uninstall 列過清單也算看過
+  assert.equal(guardian(dir, 'help', 'uninstall').code, 0);
+
   const done = guardian(dir, 'uninstall', '--approved');
   assert.equal(done.code, 0, done.all);
   assert.match(done.all, /已解除安裝[\s\S]*保留了：PROJECT\.md[\s\S]*git revert/);
