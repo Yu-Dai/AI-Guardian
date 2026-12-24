@@ -15,9 +15,8 @@ const { locate } = require('../lib/repo');
 const { loadConfig } = require('../lib/config');
 const { readTask } = require('../lib/state');
 const { verifyManifest } = require('../lib/protect');
-const { LAUNCHER_FILES } = require('../lib/console');
-const { readJson } = require('../lib/util');
 const uninstall = require('../lib/uninstall');
+const { checkRequired } = require('../lib/required');
 const { describe, markShown } = require('./uninstall');
 
 const TOPICS = {
@@ -35,26 +34,6 @@ function listTopics() {
   for (const [name, when] of Object.entries(TOPICS)) out(`  guardian help ${name}　　${when}`);
   out('  指令總表：guardian help commands');
   return 0;
-}
-
-/** guardian 自己放進專案、別人拉下來必須拿得到的檔案 */
-function requiredFiles(repo) {
-  const toolRoot = path.join(repo.root, invoke.TOOL_DIR);
-  const manifest = readJson(path.join(toolRoot, invoke.TOOL_MANIFEST_FILE), []);
-  return [
-    '.guardian/config.json', agents.AGENTS_FILE, ...LAUNCHER_FILES,
-    `${invoke.TOOL_DIR}/${invoke.TOOL_MANIFEST_FILE}`, ...manifest.map(f => `${invoke.TOOL_DIR}/${f}`),
-  ];
-}
-
-/** @returns {{missing: string[], untracked: string[], ignored: string[]}} */
-function checkRequired(repo) {
-  const required = requiredFiles(repo);
-  const tracked = new Set(git.git(['ls-files', '-z'], { cwd: repo.root }).split('\0'));
-  const missing = required.filter(f => !fs.existsSync(path.join(repo.root, f)));
-  const untracked = required.filter(f => !missing.includes(f) && !tracked.has(f));
-  const ignored = untracked.filter(f => git.run(['check-ignore', '-q', '--', f], { cwd: repo.root }).status === 0);
-  return { missing, untracked, ignored };
 }
 
 function helpPush(repo, config) {

@@ -18,7 +18,7 @@ const { readTask } = require('./state');
 const { writeText } = require('./util');
 
 const HOOK_MARKERS = ['# ai-guardian-team managed hook', '# ai-guardian-team edit-lock hook'];
-const HOOK_NAMES = ['pre-commit', 'post-checkout', 'post-merge'];
+const HOOK_NAMES = ['pre-commit', 'pre-push', 'post-checkout', 'post-merge'];
 const EXCLUDE_PREFIX = '.guardian/';
 const COMMIT_MESSAGE = 'guardian: 解除安裝';
 
@@ -74,7 +74,7 @@ function plan(repo, config, { all = false } = {}) {
     remove: all ? [...remove, ...mine] : remove,
     edit,
     keep: all ? [] : mine,
-    local: ['git hook（pre-commit、post-checkout、post-merge 裡 guardian 裝的那幾個）', '任務狀態、快照與稽核紀錄（.git/guardian/）', '檔案的唯讀屬性（編輯鎖）'],
+    local: ['git hook（pre-commit、pre-push、post-checkout、post-merge 裡 guardian 裝的那幾個）', '任務狀態、快照與稽核紀錄（.git/guardian/）', '檔案的唯讀屬性（編輯鎖）'],
     blocker: task ? `還有進行中的任務「${task.description}」。先把它收尾（guardian finish）或丟掉，再解除安裝。`
       : dirty ? `還有 ${dirty} 個沒提交的修改。先提交或還原，解除安裝才不會把它們混進同一筆 commit。` : null,
   };

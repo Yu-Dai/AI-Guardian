@@ -230,6 +230,7 @@
 | D61 | **`guardian help <push\|uninstall\|doctor>`**：使用者問到 guardian 本身的事時 AI 先問這裡，回答依專案實際狀況檢查。靠 `AGENTS.md` 與 `SKILL.md` 各一段引導（這是軟提示，沒有關卡可擋），另在錯誤訊息結尾指向 `help doctor`。help 只看不動，不補本機設定、不碰鎖 |
 | D62 | **`guardian uninstall`**：第一次只列清單，使用者同意後帶 `--approved` 才執行（同 finish 的同意關卡）；控制台設定頁也可以操作。預設保留專案脈絡文件與架構圖（`--all` 才移除），`AGENTS.md` 與 IDE 指向檔只拿掉 guardian 加的部分。移除的內容提交成一筆 commit |
 | D63 | **專案已有任務日誌時不再問「要不要對齊」**：原本這個回答只記在本機，第二個人拉下專案會被再問一次 |
+| D64 | **pre-push hook：送出時檢查 guardian 的必要檔案有沒有漏**。原因：實測時弱模型不一定會在使用者說要送出時去問 `help push`（軟提示），而漏上的後果要等別人拉下來才發現。hook 擋的是使用者本人，訊息寫給人看並指引他叫 AI 處理；可用 `--no-verify` 照送；已有別的 pre-push hook 時不覆蓋也不提醒 |
 
 ---
 

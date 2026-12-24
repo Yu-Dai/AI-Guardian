@@ -206,6 +206,8 @@ guardian restore protected  # 還原被改動的 guardian 規則區塊、設定�
 
 解除安裝：`guardian uninstall` 第一次只列清單，使用者同意後帶 `--approved` 才執行；也可以由使用者在控制台「設定」頁最下面操作。預設保留專案脈絡文件與架構圖，加 `--all` 才一起移除。移除的內容會提交成一筆 commit，反悔可以 `git revert`。
 
+真的送出時還有一層檢查：`git push` 前的 hook 會確認 guardian 的檔案都在要送出的內容裡，漏了就擋下並說明少了什麼（確定要照送：`git push --no-verify`）。電腦上已有別的 pre-push hook（例如 Git LFS）時不會覆蓋。
+
 工具沒上完整時（`.guardian/tool/` 少了檔案）：guardian 會退讓，不上鎖、不擋 commit，並說明少了什麼，讓拉下專案的人可以照一般方式繼續開發。
 
 ## 全局檢視的提醒

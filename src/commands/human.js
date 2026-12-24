@@ -11,7 +11,7 @@ const { readTask, addStamp, audit } = require('../lib/state');
 const { recordManifest, verifyManifest, fileOf } = require('../lib/protect');
 
 const MIN_REASON_LENGTH = 4;
-const PROBLEM_LABELS = { modified: '內容被改動', missing: '檔案不見了', untrusted: '新出現、尚未信任' };
+const PROBLEM_LABELS = { modified: '內容被改動', missing: '檔案不見了', hidden: '檔案還在，但被移出版控或被 .gitignore 排除（guardian help push 會說怎麼處理）', untrusted: '新出現、尚未信任' };
 
 async function runBypass(cwd, { flags }) {
   const repo = requireRepo(cwd);

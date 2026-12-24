@@ -68,7 +68,8 @@ function runStatus(cwd, { flags }) {
   } else {
     console.log('  任務：（無）');
   }
-  console.log(`  未 commit 的檔案：${status.uncommittedFiles}　目前內容${status.currentContentStamped ? '已' : '尚未'}通過 check`);
+  // 沒有任務時沒有東西要 check：不顯示，免得被讀成「有問題」
+  console.log(`  未 commit 的檔案：${status.uncommittedFiles}${status.task ? `　目前內容${status.currentContentStamped ? '已' : '尚未'}通過 check` : ''}`);
   if (status.changedWithoutTask) console.log('  [警告] 沒有進行中的任務，卻有未 commit 的變更。');
   for (const issue of status.protectedIssues) {
     console.log(`  [警告] 保護內容 ${issue.file}：${PROBLEM_LABELS[issue.problem]}（還原：guardian restore protected；確認是自己改的：guardian trust）`);

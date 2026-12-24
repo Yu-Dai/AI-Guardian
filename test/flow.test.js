@@ -109,7 +109,7 @@ test('範圍比對：超出範圍與未宣告的刪除被擋，guardian scope �
 
   assert.equal(guardian(dir, 'scope', 'delete', 'src/b.c', '--reason', 'b 已經沒有呼叫端').code, 0);
   const ok = guardian(dir, 'check');
-  assert.equal(ok.code, 0, ok.all);
+  assert.equal(ok.code, 0, ok.err);
   assert.match(read(dir, '.guardian/report.md'), /需要新的輔助函式/);
   assert.match(read(dir, '.guardian/current-task.md'), /b 已經沒有呼叫端/);
 });
@@ -433,7 +433,7 @@ test('腳本與分析模式：只跑前三關，commit 不需要戳記', () => {
   assert.match(res.all, /改動超出宣告範圍/);
   fs.unlinkSync(path.join(dir, 'other.py'));
   const ok = guardian(dir, 'check');
-  assert.equal(ok.code, 0, ok.all);
+  assert.equal(ok.code, 0, ok.err);
   assert.doesNotMatch(read(dir, '.guardian/report.md'), /AI review/);
 });
 
@@ -1651,7 +1651,7 @@ test('smoke：AI 自己新增與移除，check 會執行；沒有時只提醒不
 
   // 清單不用宣告範圍；check 會執行它，提醒改成問「驗得到嗎」
   const ok = guardian(dir, 'check');
-  assert.equal(ok.code, 0, ok.all);
+  assert.equal(ok.code, 0, ok.err);
   assert.match(ok.all, /現有的 1 條 smoke test 驗得到嗎/);
   assert.match(read(dir, '.guardian/report.md'), /通過：檔案還在/);
 
@@ -1738,7 +1738,7 @@ test('工具複本不完整：退讓而不是卡死（不上鎖、不擋 commit�
   // commit 不被擋
   write(dir, 'src/a.c', 'int a(void) { return 9; }\n');
   const commit = git(dir, 'commit', '-q', '-am', '照一般方式');
-  assert.equal(commit.code, 0, commit.all);
+  assert.equal(commit.code, 0, commit.err);
 });
 
 test('help：送出、解除安裝、檢查安裝，依專案實際狀況回答', () => {
@@ -1759,6 +1759,23 @@ test('help：送出、解除安裝、檢查安裝，依專案實際狀況回答'
   const leaky = guardian(dir, 'help', 'push');
   assert.match(leaky.all, /\[要處理\][\s\S]*被 \.gitignore 排除[\s\S]*guardian-ui\.sh/);
   assert.match(guardian(dir, 'help', 'doctor').all, /\[要處理\] 有 1 個必要的檔案沒進版控/);
+  assert.match(guardian(dir, 'status').all, /guardian-ui\.sh：檔案還在，但被移出版控/);
+
+  // 真的送出時：pre-push hook 擋下並說明，--no-verify 可以照送
+  const origin = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'guardian-origin-'));
+  git(origin, 'init', '-q', '--bare');
+  git(dir, 'remote', 'add', 'origin', origin);
+  git(dir, 'commit', '-q', '--no-verify', '-m', '漏掉啟動檔');
+  const pushed = git(dir, 'push', '-q', 'origin', 'main');
+  assert.notEqual(pushed.code, 0);
+  assert.match(pushed.err, /先不要送出[\s\S]*guardian-ui\.sh（被 \.gitignore 排除）[\s\S]*跟你的 AI 說/);
+  assert.equal(git(dir, 'push', '-q', '--no-verify', 'origin', 'main').code, 0);
+  // 補回來之後正常送出
+  fs.writeFileSync(path.join(dir, '.git/info/exclude'), '');
+  git(dir, 'add', 'guardian-ui.sh');
+  git(dir, 'commit', '-q', '--no-verify', '-m', '補回啟動檔');
+  const ok = git(dir, 'push', '-q', 'origin', 'main');
+  assert.equal(ok.code, 0, ok.err);
 
   // help 只看不動：不會替工作目錄補設定或上鎖
   assert.equal(git(dir, 'status', '--porcelain').out.includes('??'), false);
@@ -1795,7 +1812,7 @@ test('uninstall：先給使用者看清單，同意後才移除；保留使用�
   const done = guardian(dir, 'uninstall', '--approved');
   assert.equal(done.code, 0, done.all);
   assert.match(done.all, /已解除安裝[\s\S]*保留了：PROJECT\.md[\s\S]*git revert/);
-  for (const gone of ['.guardian', 'AGENTS.md', 'guardian-ui.bat', 'guardian-ui.sh', '.git/guardian', '.git/hooks/pre-commit', '.git/hooks/post-checkout']) {
+  for (const gone of ['.guardian', 'AGENTS.md', 'guardian-ui.bat', 'guardian-ui.sh', '.git/guardian', '.git/hooks/pre-commit', '.git/hooks/pre-push', '.git/hooks/post-checkout']) {
     assert.equal(exists(dir, gone), false, gone);
   }
   assert.equal(read(dir, 'CLAUDE.md'), '我的說明\n', '使用者原本的內容留著，只拿掉 guardian 加的那一行');

@@ -72,7 +72,8 @@ function verifyManifest(repo, config) {
   const current = currentHashes(repo, config);
   const issues = [];
   for (const [file, hash] of Object.entries(recorded)) {
-    if (current[file] === undefined) issues.push({ file, problem: 'missing' });
+    // 檔案還在、只是被移出版控或被 .gitignore 排除：和「檔案不見了」是兩回事，處理方式也不同
+    if (current[file] === undefined) issues.push({ file, problem: file !== BLOCK_KEY && fs.existsSync(path.join(repo.root, file)) ? 'hidden' : 'missing' });
     else if (current[file] !== hash) issues.push({ file, problem: 'modified' });
   }
   for (const file of Object.keys(current)) {
