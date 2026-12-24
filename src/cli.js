@@ -25,7 +25,7 @@ guardian — AI Guardian 團隊版
   guardian start "<任務描述>" --from-lab[=<名稱>] [路徑...]   轉正：把實驗的變更帶進一般任務
 
 使用者問到 guardian 本身的事（AI 先問這裡，再回答）：
-  guardian help push        怎麼把專案送出、該上哪些檔案（會檢查這個專案有沒有漏）
+  guardian help push [--fix]   怎麼把專案送出、該上哪些檔案（會檢查這個專案有沒有漏；--fix 把漏掉的加回版控）
   guardian help uninstall   怎麼解除安裝、會移除與保留什麼
   guardian help doctor      檢查安裝是否完整、為什麼卡住
   guardian uninstall [--all] [--approved]   解除安裝（第一次只列清單，使用者同意後才帶 --approved）

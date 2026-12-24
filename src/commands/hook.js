@@ -38,7 +38,7 @@ function runPrePush(cwd) {
     ...listed,
     ...(lost.length > MAX_LISTED ? [`    …另外還有 ${lost.length - MAX_LISTED} 個`] : []),
     '  就這樣送出的話，同事拉下專案會拿到不完整的 guardian。',
-    '  怎麼處理：跟你的 AI 說「我要 push，幫我看缺了什麼」，它會檢查並告訴你怎麼補。',
+    '  怎麼處理：跟你的 AI 說「我要 push，幫我看缺了什麼」，它會檢查並幫你補上。',
     '  確定要照現在這樣送出：git push --no-verify',
   ].join('\n'));
   return 1;

@@ -36,8 +36,24 @@ function listTopics() {
   return 0;
 }
 
-function helpPush(repo, config) {
+const FIX_COMMIT_MESSAGE = 'guardian: 補回漏掉的檔案';
+
+/**
+ * 把「檔案還在、只是沒進版控」的必要檔案加回去並提交。只動這些檔案，不碰別的修改。
+ * 已經進版控的檔案不受 .gitignore 影響，所以不用去改使用者的 .gitignore。
+ * @returns {string[]} 補回的檔案
+ */
+function fixUntracked(repo) {
+  const { untracked } = checkRequired(repo);
+  if (!untracked.length) return [];
+  git.git(['add', '-f', '--', ...untracked], { cwd: repo.root });
+  git.git(['commit', '--no-verify', '--quiet', '-m', FIX_COMMIT_MESSAGE, '--', ...untracked], { cwd: repo.root, env: git.identityEnv(repo) });
+  return untracked;
+}
+
+function helpPush(repo, config, flags) {
   const task = readTask(repo);
+  const fixed = flags.fix ? fixUntracked(repo) : [];
   const required = checkRequired(repo);
   const dirty = git.statusLines(repo);
   const branch = git.currentBranch(repo);
@@ -45,18 +61,17 @@ function helpPush(repo, config) {
   const ahead = upstream ? git.countCommits(repo, `${upstream}..HEAD`) : null;
   const problems = [];
   if (required.missing.length) problems.push(`guardian 的檔案不見了（${required.missing.length} 個）：\n${short(required.missing).map(f => `      ${f}`).join('\n')}\n    處理：請使用者重新安裝一次。`);
-  if (required.ignored.length) problems.push(`這些必要的檔案被 .gitignore 排除了，送不出去：\n${short(required.ignored).map(f => `      ${f}`).join('\n')}\n    處理：請使用者把 .gitignore 裡擋到它們的那一條拿掉。`);
-  const plain = required.untracked.filter(f => !required.ignored.includes(f));
-  if (plain.length) problems.push(`這些必要的檔案還沒進版控：\n${short(plain).map(f => `      ${f}`).join('\n')}\n    處理：請使用者重新執行一次安裝，它會把這些檔案提交。`);
+  if (required.untracked.length) problems.push(`這些必要的檔案沒有進版控，送不出去：\n${short(required.untracked).map(f => `      ${f}${required.ignored.includes(f) ? '（被 .gitignore 排除）' : ''}`).join('\n')}\n    處理：你來執行 guardian help push --fix。它只會把這些檔案加回版控並提交成一筆 commit，不動其他檔案，也不用改 .gitignore。`);
   if (task) problems.push(`還有進行中的任務「${task.description}」。它的修改在任務分支上，要先收尾（guardian finish）才會併回 ${task.returnTo || '原本的分支'}。`);
   if (!task && dirty.length) problems.push(`有 ${dirty.length} 個修改還沒提交，現在送出不會包含它們。`);
 
   out('[guardian] 送出專案（上 Code）');
   out('■ 該上哪些東西');
-  out('  不用挑。guardian 需要的檔案都已經提交在專案裡，照平常的方式整個送出就好。');
+  out('  不用挑，照平常的方式整個送出就好。guardian 需要的檔案平常都已經提交在專案裡；有缺的話，下面「現在的狀況」會列出來。');
   out('  會跟著專案走：.guardian/（設定、工具、任務日誌）、AGENTS.md、控制台啟動檔，以及專案脈絡文件。');
   out('  不用上、也上不了的：git hook、任務狀態、快照。它們只在每個人自己的電腦，拉下專案後第一次用 guardian 會自動補上。');
   out('■ 這個專案現在的狀況');
+  if (fixed.length) out(`  [已補回] ${fixed.length} 個檔案加回版控並提交了：${short(fixed).join('、')}`);
   if (problems.length) problems.forEach(p => out(`  [要處理] ${p}`));
   else out('  必要的檔案都在版控裡，沒有還沒提交的修改。');
   if (config.vcs === 'svn') out('  這是 SVN 專案：送出用 svn commit。.guardian/ 與 AGENTS.md 也要一起 svn add。');
@@ -127,7 +142,7 @@ function helpDoctor(repo, config) {
   return 0;
 }
 
-function runHelp(cwd, { positional }, { commands }) {
+function runHelp(cwd, { positional, flags }, { commands }) {
   const topic = positional[0];
   if (topic === 'commands') { console.log(commands); return 0; }
   if (!topic) return listTopics();
@@ -142,7 +157,7 @@ function runHelp(cwd, { positional }, { commands }) {
     out('  告訴使用者這件事。要安裝或重新安裝，請使用者執行安裝指令。');
     return 0;
   }
-  return { push: helpPush, uninstall: helpUninstall, doctor: helpDoctor }[topic](repo, config);
+  return { push: helpPush, uninstall: helpUninstall, doctor: helpDoctor }[topic](repo, config, flags);
 }
 
 module.exports = { runHelp, TOPICS };

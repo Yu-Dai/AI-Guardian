@@ -1757,7 +1757,7 @@ test('help：送出、解除安裝、檢查安裝，依專案實際狀況回答'
   git(dir, 'rm', '-q', '--cached', 'guardian-ui.sh');
   fs.appendFileSync(path.join(dir, '.git/info/exclude'), '\nguardian-ui.sh\n');
   const leaky = guardian(dir, 'help', 'push');
-  assert.match(leaky.all, /\[要處理\][\s\S]*被 \.gitignore 排除[\s\S]*guardian-ui\.sh/);
+  assert.match(leaky.all, /\[要處理\][\s\S]*guardian-ui\.sh（被 \.gitignore 排除）[\s\S]*help push --fix/);
   assert.match(guardian(dir, 'help', 'doctor').all, /\[要處理\] 有 1 個必要的檔案沒進版控/);
   assert.match(guardian(dir, 'status').all, /guardian-ui\.sh：檔案還在，但被移出版控/);
 
@@ -1770,10 +1770,13 @@ test('help：送出、解除安裝、檢查安裝，依專案實際狀況回答'
   assert.notEqual(pushed.code, 0);
   assert.match(pushed.err, /先不要送出[\s\S]*guardian-ui\.sh（被 \.gitignore 排除）[\s\S]*跟你的 AI 說/);
   assert.equal(git(dir, 'push', '-q', '--no-verify', 'origin', 'main').code, 0);
-  // 補回來之後正常送出
-  fs.writeFileSync(path.join(dir, '.git/info/exclude'), '');
-  git(dir, 'add', 'guardian-ui.sh');
-  git(dir, 'commit', '-q', '--no-verify', '-m', '補回啟動檔');
+  // --fix 補回來之後正常送出：不用改忽略規則，也不碰別的修改
+  write(dir, 'src/a.c', 'int a(void) { return 5; }\n');
+  const fixed = guardian(dir, 'help', 'push', '--fix');
+  assert.match(fixed.all, /\[已補回\] 1 個檔案[\s\S]*guardian-ui\.sh/);
+  assert.match(git(dir, 'log', '-1', '--format=%s').out, /補回漏掉的檔案/);
+  assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD').out, 'guardian-ui.sh');
+  assert.match(git(dir, 'status', '--porcelain').out, /src\/a\.c/);
   const ok = git(dir, 'push', '-q', 'origin', 'main');
   assert.equal(ok.code, 0, ok.err);
 

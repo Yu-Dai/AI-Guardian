@@ -200,7 +200,7 @@ guardian restore protected  # 還原被改動的 guardian 規則區塊、設定�
 
 | 使用者問 | AI 執行 | 內容 |
 | --- | --- | --- |
-| 我想上 Code，該上哪些 | `guardian help push` | 不用挑，整個送出即可。會檢查必要的檔案有沒有漏、有沒有被 `.gitignore` 擋掉、還有幾筆沒送出 |
+| 我想上 Code，該上哪些 | `guardian help push` | 不用挑，整個送出即可。會檢查必要的檔案有沒有漏、有沒有被 `.gitignore` 擋掉、還有幾筆沒送出；有漏的話 `guardian help push --fix` 會把它們加回版控並提交 |
 | 怎麼解除安裝 | `guardian help uninstall` | 列出會移除、會保留什麼，以及怎麼執行 |
 | guardian 是不是壞了 | `guardian help doctor` | 逐項檢查安裝與目前狀態，每一項給處理方式 |
 
