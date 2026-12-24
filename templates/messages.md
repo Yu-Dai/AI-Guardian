@@ -511,3 +511,24 @@ next: 看輸出判斷是哪一種：
   指令寫錯了（路徑、參數、環境裡沒有這個工具）：改成這台電腦上跑得起來的指令再加。
   這個功能沒辦法用一行指令驗：不用加，繼續原本的工作。
 forbidden: 不要改成一條不驗任何東西的指令來通過。
+
+=== uninstall-blocked ===
+title: 現在還不能解除安裝
+group: any
+when: 使用者想解除安裝，但還有進行中的任務或沒提交的修改時。
+what: {{detail}}
+why: 解除安裝會把移除的內容提交成一筆 commit。任務做到一半或有沒提交的修改時，會把不相干的東西混在一起，也救不回任務分支上的工作。
+next: 把上面的狀況告訴使用者，問他要怎麼處理那些還沒完成的東西。處理完再重新執行 guardian uninstall。
+forbidden: 不要自己丟掉使用者還沒提交的修改，不要手動刪除 .guardian/ 來繞過。
+
+=== uninstall-approval ===
+title: 解除安裝之前，要先讓使用者看過會移除什麼
+group: any
+when: AI 執行 guardian uninstall 時，使用者還沒看過會移除與保留的清單並同意（包含第一次就自己帶上 --approved）。
+what: {{premature}}{{detail}}
+why: 解除安裝會刪檔案並提交，是使用者的決定，不是你的。他可能只是想暫時關掉某個檢查，或想保留其中一部分。
+next: 現在停下來。把上面的清單原樣給使用者看，問他：「確定要解除安裝嗎？」
+使用者同意之後：guardian uninstall{{flag}} --approved
+使用者想連專案脈絡文件與架構圖也移除：改成 guardian uninstall --all（會重新列一次清單）。
+使用者只是不想被擋：不用解除安裝，告訴他編輯鎖可以在控制台的「設定」關掉。
+forbidden: 不要沒有使用者的明確同意就加上 --approved，不要自己手動刪檔案。

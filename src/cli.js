@@ -24,6 +24,12 @@ guardian — AI Guardian 團隊版
   guardian finish --discard                              丟掉實驗，回到開始時的狀態
   guardian start "<任務描述>" --from-lab[=<名稱>] [路徑...]   轉正：把實驗的變更帶進一般任務
 
+使用者問到 guardian 本身的事（AI 先問這裡，再回答）：
+  guardian help push        怎麼把專案送出、該上哪些檔案（會檢查這個專案有沒有漏）
+  guardian help uninstall   怎麼解除安裝、會移除與保留什麼
+  guardian help doctor      檢查安裝是否完整、為什麼卡住
+  guardian uninstall [--all] [--approved]   解除安裝（第一次只列清單，使用者同意後才帶 --approved）
+
 做法指引：
   guardian playbook [<名稱>]        不帶參數列出全部；帶名稱印出該份做法（對談、設計、實驗、文件、審查）
 
@@ -63,6 +69,8 @@ const COMMANDS = {
   bypass: { load: () => require('./commands/human').runBypass, valueFlags: ['reason'] },
   trust: { load: () => require('./commands/human').runTrust },
   ui: { load: () => require('./commands/ui').runUi, valueFlags: ['port'] },
+  uninstall: { load: () => require('./commands/uninstall').runUninstall },
+  help: { load: () => (cwd, parsed) => require('./commands/help').runHelp(cwd, parsed, { commands: HELP }) },
 };
 
 /** 以專案內的複本執行時，印出的指令都用專案內的寫法；本機缺的設定（剛把專案拉下來）順手補上。 */
@@ -79,6 +87,8 @@ function prepare(cwd) {
   if (fixed.length) console.error(`[guardian] 這份工作目錄第一次使用，已補上本機設定：${fixed.join('；')}`);
 }
 
+// 不替這份工作目錄補本機設定的指令：install 自己會做，help 只看不動
+const QUIET_COMMANDS = ['install', 'help'];
 // 會直接寫入進版控檔案的指令：執行前先解開編輯鎖
 const WRITES_TRACKED_FILES = ['install', 'restore', 'trust', 'sync'];
 
@@ -107,13 +117,15 @@ async function main(argv) {
   const command = COMMANDS[name];
   if (!command) {
     console.log(HELP);
-    process.exitCode = name && !['help', '--help', '-h'].includes(name) ? EXIT_ERROR : 0;
+    process.exitCode = name && !['--help', '-h'].includes(name) ? EXIT_ERROR : 0;
     return;
   }
   const cwd = process.cwd();
   try {
-    if (name !== 'install') prepare(cwd);
-    syncEditLock(cwd, name, rest, 'before');
+    // help 只看不動：不補本機設定、不碰鎖，壞掉的專案也要問得到
+    if (!QUIET_COMMANDS.includes(name)) prepare(cwd);
+    else if (invoke.runningAsProjectCopy()) invoke.enableProjectForm();
+    if (name !== 'help') syncEditLock(cwd, name, rest, 'before');
     const code = await command.load()(cwd, parseArgs(rest, command.valueFlags));
     // daemon 回傳 null 表示要持續執行，不設定結束碼
     if (code !== null) process.exitCode = code || 0;
@@ -124,10 +136,13 @@ async function main(argv) {
       process.exitCode = EXIT_BLOCKED;
     } else {
       console.error(`[guardian 錯誤] ${e.message}`);
+      console.error(invoke.display('  不確定怎麼處理：guardian help doctor（檢查安裝與目前狀態）'));
       process.exitCode = EXIT_ERROR;
     }
   }
   // 被擋下或出錯也要對一次：例如 finish 做到一半失敗，任務還在，檔案就該維持可寫
+  // 解除安裝之後專案裡已經沒有 guardian，不能再把檔案鎖回去
+  if (name === 'help' || name === 'uninstall') return;
   try { syncEditLock(cwd, name, rest, 'after'); } catch (e) { console.error(`[guardian] 編輯鎖沒有更新：${e.message}`); }
 }
 

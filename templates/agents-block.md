@@ -66,6 +66,13 @@
 - 新增檔案不會被鎖擋下，但一樣要先 `guardian start`。
 <!-- endif -->
 
+### 使用者問到 guardian 本身的事
+
+使用者問怎麼送出（上 Code、該上哪些檔案）、怎麼解除安裝或移除 guardian、guardian 是不是壞了或卡住了：先執行對應的指令，依它的輸出回答與操作，不要憑印象。
+
+- 送出：`guardian help push`　解除安裝：`guardian help uninstall`　壞了或卡住：`guardian help doctor`　不確定：`guardian help`
+- guardian 的指令本身執行失敗（找不到 `.guardian/tool/` 裡的檔案、印出一長串 Node 的錯誤）：代表 guardian 沒有上完整。告訴使用者這件事，然後照一般方式繼續開發；不要自己修 `.guardian/` 裡的檔案。
+
 ### 約定
 
 - 送出與更新（`git push`、`git pull`、`svn commit`、`svn update`）由使用者執行。

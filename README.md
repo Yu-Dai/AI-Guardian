@@ -194,6 +194,20 @@ guardian restore protected  # 還原被改動的 guardian 規則區塊、設定�
 - 做法指引：複製 `templates/playbooks/` 裡要改的那份到專案的 `.guardian/playbooks/`。隔離審查的六個檢查項代號（`smoke`、`fallback` 等）請保留。
 - 靜態規則：在專案的 `.guardian/checks/` 放 `*.js`，介面見 `src/gates/static.js` 開頭的說明。
 
+## 送出、解除安裝、出問題時
+
+這些事使用者通常會直接問 AI。`AGENTS.md` 與 skill 都會要 AI 先執行對應的指令，再依輸出回答：
+
+| 使用者問 | AI 執行 | 內容 |
+| --- | --- | --- |
+| 我想上 Code，該上哪些 | `guardian help push` | 不用挑，整個送出即可。會檢查必要的檔案有沒有漏、有沒有被 `.gitignore` 擋掉、還有幾筆沒送出 |
+| 怎麼解除安裝 | `guardian help uninstall` | 列出會移除、會保留什麼，以及怎麼執行 |
+| guardian 是不是壞了 | `guardian help doctor` | 逐項檢查安裝與目前狀態，每一項給處理方式 |
+
+解除安裝：`guardian uninstall` 第一次只列清單，使用者同意後帶 `--approved` 才執行；也可以由使用者在控制台「設定」頁最下面操作。預設保留專案脈絡文件與架構圖，加 `--all` 才一起移除。移除的內容會提交成一筆 commit，反悔可以 `git revert`。
+
+工具沒上完整時（`.guardian/tool/` 少了檔案）：guardian 會退讓，不上鎖、不擋 commit，並說明少了什麼，讓拉下專案的人可以照一般方式繼續開發。
+
 ## 全局檢視的提醒
 
 功能是一個一個加上去的，每次只看當下那一塊，很少有人回頭整體看過該不該整合。每收尾 15 個正式任務（實驗不算），下一次開任務前 guardian 會先擋一次，要 AI 問你要不要整體看一次。提問會帶著原因、這段期間做了哪些功能，以及被反覆修改的檔案。

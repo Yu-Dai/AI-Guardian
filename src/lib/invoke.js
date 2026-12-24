@@ -13,13 +13,15 @@ const TOOL_DIR = '.guardian/tool';
 const TOOL_PARTS = ['bin', 'src', 'templates'];
 // 工具是 CommonJS。專案自己的 package.json 若宣告 "type": "module"，沒有這個檔 Node 會把複本當成 ESM 而無法執行
 const TOOL_PACKAGE_FILE = 'package.json';
+// 工具複本的檔案清單：少了任何一個就退讓（bin/broken.js），不讓半套的工具把人卡住
+const TOOL_MANIFEST_FILE = 'files.json';
 const TOOL_PACKAGE_TEXT = `${JSON.stringify({ private: true, type: 'commonjs' }, null, 2)}\n`;
 const PROJECT_BIN = `${TOOL_DIR}/bin/guardian.js`;
 const PROJECT_INVOKE = `node ${PROJECT_BIN}`;
 const SOURCE_ROOT = path.join(__dirname, '..', '..');
 const COMMANDS = [
   'install', 'start', 'scope', 'check', 'audit', 'playbook', 'hook', 'finish', 'snapshot', 'restore',
-  'daemon', 'status', 'worktree', 'sync', 'bypass', 'trust', 'ui', 'smoke',
+  'daemon', 'status', 'worktree', 'sync', 'bypass', 'trust', 'ui', 'smoke', 'help', 'uninstall',
 ];
 const COMMAND_RE = new RegExp(`(?<![\\w./-])guardian (${COMMANDS.join('|')})\\b`, 'g');
 
@@ -59,6 +61,7 @@ function enableProjectForm() {
 }
 
 module.exports = {
+  TOOL_MANIFEST_FILE,
   TOOL_DIR, TOOL_PARTS, TOOL_PACKAGE_FILE, TOOL_PACKAGE_TEXT, PROJECT_BIN, PROJECT_INVOKE, SOURCE_ROOT, COMMANDS,
   toProjectForm, display, runningFromProject, runningAsProjectCopy, enableProjectForm, realpath,
 };

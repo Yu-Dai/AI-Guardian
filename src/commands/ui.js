@@ -16,6 +16,8 @@ const { spawn } = require('child_process');
 const { requireRepo } = require('../lib/repo');
 const { loadConfig } = require('../lib/config');
 const consoleData = require('../lib/console');
+const uninstall = require('../lib/uninstall');
+const { describe } = require('./uninstall');
 
 const UI_DIR = path.join(__dirname, '..', '..', 'templates', 'ui');
 const HOST = '127.0.0.1';
@@ -25,6 +27,7 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const CODE_MIN = 1000;
 const CODE_MAX = 10000;
 const MAX_CODE_ATTEMPTS = 5;
+const EXIT_DELAY_MS = 300;
 const KEY_HEADER = 'x-guardian-key';
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -104,6 +107,18 @@ function createServer(repo) {
       const key = crypto.randomBytes(24).toString('hex');
       keys.add(key);
       return send(res, 200, { key });
+    }
+    if (method === 'GET' && route === 'uninstall') {
+      const todo = uninstall.plan(repo, loadConfig(repo));
+      return send(res, 200, { text: describe(todo), blocker: todo.blocker });
+    }
+    if (method === 'POST' && route === 'uninstall') {
+      requireKey(req);
+      const result = uninstall.execute(repo, loadConfig(repo), { all: Boolean((await readBody(req)).all) });
+      send(res, 200, result);
+      // 專案裡已經沒有 guardian：控制台也跟著結束
+      setTimeout(() => process.exit(0), EXIT_DELAY_MS);
+      return undefined;
     }
     if (method === 'PUT' && route === 'settings') {
       requireKey(req);

@@ -159,13 +159,15 @@ function ensureTool(repo, report, toCommit) {
   const target = path.join(repo.root, invoke.TOOL_DIR);
   if (invoke.runningFromProject(repo.root)) return false;
   const existed = fs.existsSync(target);
-  if (existed && sameTool(invoke.SOURCE_ROOT, target)) return false;
+  if (existed && sameTool(invoke.SOURCE_ROOT, target) && fs.existsSync(path.join(target, invoke.TOOL_MANIFEST_FILE))) return false;
   const committable = canCommitAfterEdit(repo, invoke.TOOL_DIR);
   for (const part of invoke.TOOL_PARTS) {
     fs.rmSync(path.join(target, part), { recursive: true, force: true });
     fs.cpSync(path.join(invoke.SOURCE_ROOT, part), path.join(target, part), { recursive: true });
   }
   writeText(path.join(target, invoke.TOOL_PACKAGE_FILE), invoke.TOOL_PACKAGE_TEXT);
+  const manifest = [invoke.TOOL_PACKAGE_FILE, ...invoke.TOOL_PARTS.flatMap(part => listFiles(path.join(target, part)).map(f => `${part}/${toPosix(f)}`))];
+  writeText(path.join(target, invoke.TOOL_MANIFEST_FILE), `${JSON.stringify(manifest, null, 1)}\n`);
   if (committable) toCommit.push(invoke.TOOL_DIR);
   const label = existed ? `更新專案內的工具複本 ${invoke.TOOL_DIR}/` : `把工具本體複製到 ${invoke.TOOL_DIR}/（進版控，拉下專案的人不必另外安裝）`;
   report.push(committable ? label : `${label}。這個目錄有你尚未提交的修改，請自行提交`);

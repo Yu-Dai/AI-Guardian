@@ -105,6 +105,7 @@ const MESSAGE_GROUPS = [['start', '開任務時'], ['check', '自我檢查時'],
 
 const ui = { tab: 'flow', state: null, stateJson: '', selected: null, showGuide: false,
   draft: null, prompts: null, promptId: null, promptText: null, showDefault: false, filter: '',
+  uninstall: null, removed: null,
   unlocking: false, code: '', dirty: false, key: sessionStorage.getItem(KEY_STORE) || '' };
 
 /* ---------- 小工具 ---------- */
@@ -324,6 +325,14 @@ function saveBar(s, { dirtyText, cleanText, saveLabel, onSave, onDiscard, dirty 
     dirty && h('button', { type: 'button', class: 'btn primary', onclick: onSave }, saveLabel));
 }
 
+async function doUninstall(all) {
+  if (!window.confirm(all ? '確定要解除安裝，並且連專案脈絡文件與架構圖也移除嗎？' : '確定要解除安裝 guardian 嗎？')) return;
+  try {
+    ui.removed = await api('POST', 'uninstall', { all });
+    render();
+  } catch (e) { toast(e.message, true); }
+}
+
 /* ---------- 設定 ---------- */
 
 function draftFrom(settings) {
@@ -413,6 +422,16 @@ function renderSettings(s) {
           h('input', { class: 'field mono', 'aria-label': '要保護的路徑', placeholder: '例如 config/prod.json', value: d.newPath,
             oninput: e => { d.newPath = e.target.value; }, onkeydown: e => { if (e.key === 'Enter') addPath(); } }),
           h('button', { type: 'button', class: 'btn', onclick: addPath }, '加入'))))),
+    h('section', { class: 'card' }, h('h2', null, '解除安裝'),
+      h('p', { class: 'muted' }, '把 guardian 從這個專案拿掉。只是不想被擋的話不用解除安裝，把上面的編輯鎖關掉就好。'),
+      !ui.uninstall
+        ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: () => api('GET', 'uninstall').then(p => { ui.uninstall = p; render(); }).catch(e => toast(e.message, true)) }, '看看會移除什麼'))
+        : [h('pre', { class: 'plan' }, ui.uninstall.text),
+          ui.uninstall.blocker ? h('p', { class: 'notice warn' }, `現在還不能解除安裝：${ui.uninstall.blocker}`)
+            : !s.unlocked ? h('p', { class: 'notice' }, '要解除安裝，先按頁面底部的「解鎖修改」。')
+              : h('div', { class: 'row' },
+                h('button', { type: 'button', class: 'btn danger', onclick: () => doUninstall(false) }, '解除安裝，保留我的文件'),
+                h('button', { type: 'button', class: 'btn', onclick: () => doUninstall(true) }, '連專案脈絡文件與架構圖也移除'))]),
     bar());
 }
 
@@ -502,6 +521,13 @@ function renderPrompts(s) {
 function render() {
   const s = ui.state;
   const view = document.getElementById('view');
+  if (ui.removed) {
+    view.replaceChildren(h('main', { class: 'page narrow' }, h('h1', null, '已解除安裝'),
+      h('p', { class: 'lead' }, ui.removed.commit ? `移除的內容提交在 ${ui.removed.commit}（只在這台電腦，還沒送出）。反悔的話，請 AI 幫你還原這一筆 commit。` : '沒有需要提交的變更。'),
+      ui.removed.kept.length ? h('p', null, `保留了：${ui.removed.kept.join('、')}`) : null,
+      h('p', { class: 'muted' }, '控制台已經關閉，可以把這個分頁關掉。')));
+    return;
+  }
   if (!s) { view.replaceChildren(h('main', { class: 'page' }, h('p', { class: 'muted' }, '讀取中'))); return; }
   document.getElementById('project').textContent = s.branch ? `${s.project}，分支 ${s.branch}` : s.project;
   for (const a of document.querySelectorAll('.sections a')) {
@@ -519,6 +545,7 @@ function render() {
 }
 
 async function refresh(force) {
+  if (ui.removed) return;
   try {
     const s = await api('GET', 'state');
     const json = JSON.stringify(s);

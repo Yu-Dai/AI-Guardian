@@ -1717,3 +1717,102 @@ test('全局檢視：收尾的正式任務累積到設定的數量，開下一�
   doTask('再一個', 17);
   doTask('又一個', 18);
 });
+
+test('工具複本不完整：退讓而不是卡死（不上鎖、不擋 commit、白話說明）', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = installedRepo(undefined, { editLock: true });
+  const writable = file => Boolean(fs.statSync(path.join(dir, file)).mode & 0o200);
+  assert.equal(writable('src/a.c'), false, '安裝後沒有任務：已上鎖');
+  assert.ok(JSON.parse(read(dir, '.guardian/tool/files.json')).includes('src/lib/guide.js'));
+
+  fs.rmSync(path.join(dir, '.guardian/tool/src/lib/guide.js'));
+  const res = guardian(dir, 'start', '改 a');
+  assert.notEqual(res.code, 0);
+  assert.match(res.all, /guardian 無法運作/);
+  assert.match(res.all, /少了 1 個檔案：src\/lib\/guide\.js/);
+  assert.match(res.all, /照一般方式繼續開發/);
+  assert.equal(writable('src/a.c'), true, '已上的鎖要解開');
+  assert.equal(git(dir, 'branch', '--show-current').out, 'main');
+
+  // commit 不被擋
+  write(dir, 'src/a.c', 'int a(void) { return 9; }\n');
+  const commit = git(dir, 'commit', '-q', '-am', '照一般方式');
+  assert.equal(commit.code, 0, commit.all);
+});
+
+test('help：送出、解除安裝、檢查安裝，依專案實際狀況回答', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = installedRepo();
+  assert.match(guardian(dir, 'help').all, /help push[\s\S]*help uninstall[\s\S]*help doctor/);
+
+  const push = guardian(dir, 'help', 'push');
+  assert.equal(push.code, 0, push.all);
+  assert.match(push.all, /不用挑/);
+  assert.match(push.all, /必要的檔案都在版控裡/);
+  assert.match(push.all, /送出由使用者執行/);
+
+  // 必要的檔案被 .gitignore 擋掉、又沒進版控：送出之前就抓到
+  git(dir, 'rm', '-q', '--cached', 'guardian-ui.sh');
+  fs.appendFileSync(path.join(dir, '.git/info/exclude'), '\nguardian-ui.sh\n');
+  const leaky = guardian(dir, 'help', 'push');
+  assert.match(leaky.all, /\[要處理\][\s\S]*被 \.gitignore 排除[\s\S]*guardian-ui\.sh/);
+  assert.match(guardian(dir, 'help', 'doctor').all, /\[要處理\] 有 1 個必要的檔案沒進版控/);
+
+  // help 只看不動：不會替工作目錄補設定或上鎖
+  assert.equal(git(dir, 'status', '--porcelain').out.includes('??'), false);
+});
+
+test('uninstall：先給使用者看清單，同意後才移除；保留使用者的文件，之後可以正常 commit', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = installedRepo({ 'src/a.c': 'int a;\n', 'CLAUDE.md': '我的說明\n' }, { editLock: true });
+
+  // 任務進行中不能解除安裝
+  guardian(dir, 'start', '改 a');
+  assert.match(guardian(dir, 'uninstall').all, /現在還不能解除安裝[\s\S]*進行中的任務/);
+  git(dir, 'checkout', '-q', 'main');
+  fs.rmSync(path.join(dir, '.git/guardian/task.json'), { force: true });
+  for (const f of fs.readdirSync(path.join(dir, '.git/guardian'))) if (/task/.test(f)) fs.rmSync(path.join(dir, '.git/guardian', f), { recursive: true, force: true });
+  fs.rmSync(path.join(dir, '.guardian/current-task.md'), { force: true });
+
+  // 第一次就帶 --approved 不算數
+  const first = guardian(dir, 'uninstall', '--approved');
+  assert.notEqual(first.code, 0);
+  assert.match(first.all, /使用者還沒看過會移除什麼/);
+  assert.match(first.all, /\.guardian\/[\s\S]*會保留[\s\S]*PROJECT\.md/);
+  assert.ok(exists(dir, '.guardian/config.json'));
+
+  const done = guardian(dir, 'uninstall', '--approved');
+  assert.equal(done.code, 0, done.all);
+  assert.match(done.all, /已解除安裝[\s\S]*保留了：PROJECT\.md[\s\S]*git revert/);
+  for (const gone of ['.guardian', 'AGENTS.md', 'guardian-ui.bat', 'guardian-ui.sh', '.git/guardian', '.git/hooks/pre-commit', '.git/hooks/post-checkout']) {
+    assert.equal(exists(dir, gone), false, gone);
+  }
+  assert.equal(read(dir, 'CLAUDE.md'), '我的說明\n', '使用者原本的內容留著，只拿掉 guardian 加的那一行');
+  assert.ok(exists(dir, 'PROJECT.md'));
+  assert.equal(git(dir, 'status', '--porcelain').out, '');
+  assert.match(git(dir, 'log', '-1', '--format=%s').out, /解除安裝/);
+  assert.equal(Boolean(fs.statSync(path.join(dir, 'src/a.c')).mode & 0o200), true, '檔案要解鎖');
+  write(dir, 'src/a.c', 'int a = 1;\n');
+  assert.equal(git(dir, 'commit', '-q', '-am', '之後照常開發').code, 0);
+});
+
+test('對齊：專案已經有收尾過的任務時，拉下專案的人不會再被問一次', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = installedRepo(undefined, { align: true });
+  assert.match(guardian(dir, 'start', '第一個').all, /專案脈絡文件還是空白的/);
+  assert.equal(guardian(dir, 'start', '第一個', '--align=skip').code, 0);
+  fillDeclaration(dir, { modify: ['src/a.c'] });
+  write(dir, 'src/a.c', 'int a(void) { return 3; }\n');
+  guardian(dir, 'check');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'a');
+  fillSummary(dir);
+  assert.equal(guardian(dir, 'finish').code, 0);
+  // 模擬另一個人拉下專案：本機的回答紀錄不存在，但任務日誌在版控裡
+  fs.rmSync(path.join(dir, '.git/guardian/align.json'));
+  assert.equal(guardian(dir, 'start', '第二個').code, 0);
+});

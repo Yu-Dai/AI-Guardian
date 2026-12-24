@@ -35,5 +35,33 @@ if (projectBin && fs.realpathSync(projectBin) !== fs.realpathSync(__filename)) {
   const res = spawnSync(process.execPath, [projectBin, ...args], { stdio: 'inherit' });
   process.exitCode = res.status === null ? 1 : res.status;
 } else {
-  require('../src/cli').main(args);
+  runHere();
+}
+
+/** 執行這一份工具。它是專案內的複本而且不完整時，改走退路（見 broken.js），不讓使用者卡在半套的狀態。 */
+function runHere() {
+  const toolRoot = path.join(__dirname, '..');
+  const isProjectCopy = path.basename(toolRoot) === 'tool' && path.basename(path.dirname(toolRoot)) === '.guardian';
+  let broken = null;
+  try { broken = require('./broken'); } catch { /* 連退路都不見了：下面載入失敗時只能印最基本的說明 */ }
+  if (isProjectCopy && broken && args[0] !== 'install') {
+    const missing = broken.missingFiles(toolRoot);
+    if (missing.length) {
+      process.exitCode = broken.retreat(toolRoot, args, missing);
+      return;
+    }
+  }
+  let cli;
+  try {
+    cli = require('../src/cli');
+  } catch (e) {
+    if (!isProjectCopy) throw e;
+    if (broken) process.exitCode = broken.retreat(toolRoot, args, [], e.message.split('\n')[0]);
+    else {
+      console.error('[guardian 無法運作] 這個專案裡的 guardian 檔案不完整。告訴使用者這件事，然後照一般方式繼續開發。');
+      process.exitCode = args[0] === 'hook' ? 0 : 1;
+    }
+    return;
+  }
+  cli.main(args);
 }

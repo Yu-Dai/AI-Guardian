@@ -30,8 +30,13 @@ function projectDocState(root, relative) {
 // 「脈絡文件空白，但使用者表示不需要對齊」的紀錄，每份工作目錄各自一份
 const alignRecordPath = repo => path.join(repo.sharedDir, 'align.json');
 
+/**
+ * 使用者說過不需要對齊，或這個專案已經有收尾過的任務（任務日誌進版控，別人拉下來也看得到）：
+ * 第二個人不用再回答一次同樣的問題。
+ */
 function alignSkipped(repo) {
-  return Boolean(readJson(alignRecordPath(repo)));
+  if (readJson(alignRecordPath(repo))) return true;
+  return fs.existsSync(repo.logsDir) && fs.readdirSync(repo.logsDir).some(f => f.endsWith('.md'));
 }
 
 function recordAlignSkipped(repo) {
